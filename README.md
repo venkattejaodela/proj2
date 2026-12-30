@@ -128,8 +128,8 @@ Datasets can be a JSON array or JSONL with one case per line. Each case names a 
 | Run | Bug cases | True positives | Bug catch rate | Clean controls | False positives | False alarm rate |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Scripted scorer test | 2 | 1 | 50% | 1 | 1 | 100% |
-| GPT-5.4 mini, low effort | 2 | Pending credits | Pending credits | 1 | Pending credits | Pending credits |
+| Gemini 3.1 Flash-Lite, low effort, partial | 2 | 0 | 0% | 1 | 2 | 100% |
 
-The configured API key was accepted by `/v1/models`, but a minimal chat request returned `insufficient_quota` with `credit_balance_exhausted`. Add credits at the [OpenAI billing page](https://platform.openai.com/settings/organization/billing/) and rerun the command above. The reviewer now fails fast on this permanent account condition instead of waiting through transport retries. No live model metrics were recorded from the interrupted run.
+The bundled live run used Gemini 3.1 Flash-Lite with low reasoning through Google AI Studio. All three cases completed as `partial` reviews because the free endpoint returned transient 503 responses, rate limits, read timeouts, and a small number of malformed outputs. The run made 121 requests, received 126,423 input tokens and 6,605 output tokens, and had 18 responses without provider usage metadata. Cost is therefore not estimated. The measured 0% bug catch rate and 100% false alarm rate describe this quota-constrained partial run, not a stable quality baseline. The full reports are stored in `evals/gemini-reports.json`.
 
 The scripted row checks the scoring arithmetic with deliberately supplied reports. Live model quality remains unmeasured because this workspace had no configured model credentials or local endpoint. Three cached commit diffs passed offline validation, and the paired fix was also fetched through the live PR ingestion path.

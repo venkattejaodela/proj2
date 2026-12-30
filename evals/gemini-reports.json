@@ -1,0 +1,239 @@
+{
+  "pytest-xunit-staticmethod": {
+    "target": "pytest-dev/pytest@c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "revision": "c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "status": "partial",
+    "chunks_total": 10,
+    "files_with_chunks": 2,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 615,
+        "line_side": "RIGHT",
+        "category": "missing_test",
+        "severity": "medium",
+        "issue_summary": "The transition from declarative fixture registration (decorator) to manual imperative registration via _register_fixture bypasses standard pytest collection logic, introducing risk of regression in fixture lifecycle management.",
+        "suggested_fix": "Add an integration test that verifies xunit-style setup/teardown functions are correctly identified, registered, and executed when using this new manual registration path."
+      }
+    ],
+    "failures": [
+      {
+        "stage": "understand",
+        "detail": "HTTP 503",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "0:2"
+      },
+      {
+        "stage": "understand",
+        "detail": "HTTP 503",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "0:3"
+      },
+      {
+        "stage": "understand",
+        "detail": "HTTP 503",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "0:4"
+      },
+      {
+        "stage": "understand_rollup",
+        "detail": "HTTP 503",
+        "file_path": null,
+        "chunk_id": null
+      },
+      {
+        "stage": "security",
+        "detail": "HTTP 429",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "0:4"
+      },
+      {
+        "stage": "correctness",
+        "detail": "ReadTimeout",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "1:3"
+      },
+      {
+        "stage": "tests",
+        "detail": "ReadTimeout",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "0:5"
+      },
+      {
+        "stage": "tests",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "1:2"
+      }
+    ],
+    "usage": {
+      "requests": 48,
+      "responses_without_usage": 7,
+      "input_tokens": 61367,
+      "output_tokens": 2810,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention": {
+    "target": "pytest-dev/pytest@0dc036035107b213c9b73bf965cbd7356111b85a",
+    "revision": "0dc036035107b213c9b73bf965cbd7356111b85a",
+    "status": "partial",
+    "chunks_total": 10,
+    "files_with_chunks": 6,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 308,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "The property now unconditionally returns None, breaking consumers that relied on retrieving the bound instance.",
+        "suggested_fix": "If this method is intended to be abstract or a hook, raise NotImplementedError rather than returning None to avoid masking incorrect usage, or restore the parent traversal logic if instances are still valid."
+      },
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 1705,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "high",
+        "issue_summary": "Public attribute 'obj' was removed and replaced with a protected '_obj', breaking compatibility with external plugins or internal code expecting 'obj'.",
+        "suggested_fix": "Retain 'self.obj = callobj' for backward compatibility or ensure all downstream consumers of the 'obj' attribute are updated to use the new internal structure."
+      },
+      {
+        "file_path": "testing/python/fixtures.py",
+        "line_number": 4622,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "Incomplete test verification",
+        "suggested_fix": "Add assertions for the test result, such as 'result.assert_outcomes(passed=3)' or check 'result.ret == pytest.ExitCode.OK' immediately following the call to 'runpytest()'."
+      }
+    ],
+    "failures": [
+      {
+        "stage": "security",
+        "detail": "ReadTimeout",
+        "file_path": "testing/python/integration.py",
+        "chunk_id": "5:0"
+      },
+      {
+        "stage": "tests",
+        "detail": "ReadTimeout",
+        "file_path": "src/_pytest/fixtures.py",
+        "chunk_id": "1:0"
+      },
+      {
+        "stage": "tests",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "2:0"
+      },
+      {
+        "stage": "tests",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "2:1"
+      },
+      {
+        "stage": "tests",
+        "detail": "HTTP 503",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "2:2"
+      }
+    ],
+    "usage": {
+      "requests": 49,
+      "responses_without_usage": 3,
+      "input_tokens": 48883,
+      "output_tokens": 2898,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention-fix": {
+    "target": "pytest-dev/pytest@f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "revision": "f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "status": "partial",
+    "chunks_total": 5,
+    "files_with_chunks": 3,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "testing/test_unittest.py",
+        "line_number": 212,
+        "line_side": "LEFT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "The regression test execution call was removed without a replacement.",
+        "suggested_fix": "Add a call to pytester.runpytest() after creating the file to ensure the tests defined in the string are actually executed."
+      },
+      {
+        "file_path": "testing/test_unittest.py",
+        "line_number": 218,
+        "line_side": "LEFT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "Removal of garbage collection verification",
+        "suggested_fix": "Restore the explicit check for attribute cleanup (e.g., weakref or hasattr verification) alongside the execution assertion."
+      }
+    ],
+    "failures": [
+      {
+        "stage": "understand",
+        "detail": "HTTP 503",
+        "file_path": "changelog/12367.bugfix.rst",
+        "chunk_id": "0:0"
+      },
+      {
+        "stage": "understand",
+        "detail": "HTTP 503",
+        "file_path": "testing/test_unittest.py",
+        "chunk_id": "2:0"
+      },
+      {
+        "stage": "understand_rollup",
+        "detail": "HTTP 429",
+        "file_path": null,
+        "chunk_id": null
+      },
+      {
+        "stage": "security",
+        "detail": "HTTP 429",
+        "file_path": "changelog/12367.bugfix.rst",
+        "chunk_id": "0:0"
+      },
+      {
+        "stage": "security",
+        "detail": "HTTP 429",
+        "file_path": "testing/test_unittest.py",
+        "chunk_id": "2:1"
+      },
+      {
+        "stage": "security",
+        "detail": "HTTP 429",
+        "file_path": "testing/test_unittest.py",
+        "chunk_id": "2:2"
+      },
+      {
+        "stage": "correctness",
+        "detail": "HTTP 429",
+        "file_path": "changelog/12367.bugfix.rst",
+        "chunk_id": "0:0"
+      },
+      {
+        "stage": "tests",
+        "detail": "ReadTimeout",
+        "file_path": "changelog/12367.bugfix.rst",
+        "chunk_id": "0:0"
+      }
+    ],
+    "usage": {
+      "requests": 24,
+      "responses_without_usage": 8,
+      "input_tokens": 16173,
+      "output_tokens": 897,
+      "estimated_cost_usd": null
+    }
+  }
+}
