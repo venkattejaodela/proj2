@@ -28,4 +28,6 @@ class Settings(BaseModel):
         }
         if "llm_api_key" not in values and os.environ.get("OPENAI_API_KEY"):
             values["llm_api_key"] = os.environ["OPENAI_API_KEY"]
+        if "llm_api_key" not in values and os.environ.get("GEMINI_API_KEY"):
+            values["llm_api_key"] = os.environ["GEMINI_API_KEY"]
         return cls.model_validate(values)

@@ -11,7 +11,7 @@ python -m pip install -e ".[test]"
 python -m pytest -q
 ```
 
-Set `LLM_API_KEY` or `OPENAI_API_KEY` for the default hosted endpoint. Set `GITHUB_TOKEN` for private repository access or higher GitHub rate limits. Give the token read access to pull requests and repository contents as needed.
+Set `LLM_API_KEY` or `OPENAI_API_KEY` for the default hosted endpoint. Google AI Studio is also supported through its OpenAI-compatible endpoint. Set `GEMINI_API_KEY`, `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, and a Gemini model available to your project. Set `GITHUB_TOKEN` for private repository access or higher GitHub rate limits. Give the token read access to pull requests and repository contents as needed.
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
@@ -24,6 +24,19 @@ Set `LLM_API_KEY` or `OPENAI_API_KEY` for the default hosted endpoint. Set `GITH
 | `HTTP_ATTEMPTS` | `4` | Transport attempts per API request, including the first |
 | `LLM_VALIDATION_ATTEMPTS` | `3` | Structured inference attempts, including the first |
 | `HTTP_TIMEOUT_SECONDS` | `60` | HTTP timeout for connect, read, write and pool operations |
+
+For a no-cost Google AI Studio attempt, create a key at [Google AI Studio](https://aistudio.google.com/app/apikey), then run the benchmark from PowerShell with the model shown as available in your AI Studio project:
+
+```powershell
+$env:GEMINI_API_KEY = 'paste-key-only-in-your-local-terminal'
+$env:LLM_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/'
+$env:LLM_MODEL = 'gemini-2.5-flash-lite'
+$env:LLM_REASONING_EFFORT = 'low'
+code-review-eval evals/sample.json --write-reports evals/gemini-reports.json
+code-review-eval evals/sample.json --reports evals/gemini-reports.json
+```
+
+Model availability and free-tier limits are project-specific. If `gemini-2.5-flash-lite` is unavailable, select an available Flash-Lite or Flash model in AI Studio and change `LLM_MODEL`. The reviewer records provider-reported usage when Gemini returns it. A free-tier quota error leaves a partial report with the failed stage in `failures`.
 
 An explicitly configured compatible endpoint can run without a bearer token. Review requests send changed source text and derived analysis to the configured model endpoint. The CLI reads GitHub data and writes the report locally.
 

@@ -118,6 +118,13 @@ def test_base_url_preserves_path_and_supports_anonymous_local_endpoint():
     assert "Authorization" not in request.headers
 
 
+def test_gemini_key_is_used_when_openai_key_is_absent(monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
+    assert Settings.from_env().llm_api_key.get_secret_value() == "gemini-test-key"
+
+
 def test_quota_exhaustion_is_not_retried():
     response = httpx.Response(
         429,
