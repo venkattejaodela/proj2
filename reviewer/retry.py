@@ -19,6 +19,14 @@ def retry_delay(error: httpx.HTTPError) -> float | None:
         return None
     response = error.response
     headers = response.headers
+    try:
+        payload = response.json()
+        error_code = payload.get("error", {}).get("code")
+        error_type = payload.get("error", {}).get("type")
+        if error_code in {"insufficient_quota", "credit_balance_exhausted"} or error_type == "insufficient_quota":
+            return None
+    except (ValueError, TypeError, AttributeError):
+        pass
     secondary_limit = (
         response.status_code == 403 and response.is_stream_consumed
         and b"secondary rate limit" in response.content.lower()

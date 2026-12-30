@@ -118,6 +118,16 @@ def test_base_url_preserves_path_and_supports_anonymous_local_endpoint():
     assert "Authorization" not in request.headers
 
 
+def test_quota_exhaustion_is_not_retried():
+    response = httpx.Response(
+        429,
+        json={"error": {"type": "insufficient_quota", "code": "credit_balance_exhausted"}},
+    )
+    error = httpx.HTTPStatusError("quota", request=httpx.Request("POST", "https://provider.test"), response=response)
+    from reviewer.retry import retry_delay
+    assert retry_delay(error) is None
+
+
 def test_critic_can_drop_unsubstantiated_candidates_from_a_complete_review():
     def handler(request):
         body = json.loads(request.content)

@@ -115,6 +115,8 @@ Datasets can be a JSON array or JSONL with one case per line. Each case names a 
 | Run | Bug cases | True positives | Bug catch rate | Clean controls | False positives | False alarm rate |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Scripted scorer test | 2 | 1 | 50% | 1 | 1 | 100% |
-| GPT-5.4 mini, low effort, pending API credential | 2 | — | — | 1 | — | — |
+| GPT-5.4 mini, low effort | 2 | Pending credits | Pending credits | 1 | Pending credits | Pending credits |
+
+The configured API key was accepted by `/v1/models`, but a minimal chat request returned `insufficient_quota` with `credit_balance_exhausted`. Add credits at the [OpenAI billing page](https://platform.openai.com/settings/organization/billing/) and rerun the command above. The reviewer now fails fast on this permanent account condition instead of waiting through transport retries. No live model metrics were recorded from the interrupted run.
 
 The scripted row checks the scoring arithmetic with deliberately supplied reports. Live model quality remains unmeasured because this workspace had no configured model credentials or local endpoint. Three cached commit diffs passed offline validation, and the paired fix was also fetched through the live PR ingestion path.
