@@ -32,6 +32,7 @@ def test_transient_and_malformed_retries_are_metered(monkeypatch):
         calls.append(body)
         assert request.url.path == "/v1/chat/completions"
         assert body["response_format"]["json_schema"]["strict"]
+        assert body["reasoning_effort"] == "low"
         if len(calls) == 1:
             return httpx.Response(429, headers={"Retry-After": "0"})
         if len(calls) == 2:
@@ -39,7 +40,7 @@ def test_transient_and_malformed_retries_are_metered(monkeypatch):
         assert "schema" in body["messages"][-1]["content"]
         return reply({"findings": [FINDING]})
 
-    settings = Settings()
+    settings = Settings(llm_reasoning_effort="low")
     meter = Meter()
     with httpx.Client(
         base_url="https://provider.test/v1/", transport=httpx.MockTransport(handler),
@@ -54,6 +55,7 @@ def test_graph_continues_after_failed_stage_and_rejects_bad_anchors():
 
     def handler(request):
         body = json.loads(request.content)
+        assert "reasoning_effort" not in body
         schema = body["response_format"]["json_schema"]["name"]
         instruction = body["messages"][0]["content"]
         calls.append(body)

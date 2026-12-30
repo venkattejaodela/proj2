@@ -16,7 +16,8 @@ Set `LLM_API_KEY` or `OPENAI_API_KEY` for the default hosted endpoint. Set `GITH
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible Chat Completions endpoint that supports strict `json_schema` and `max_completion_tokens` |
-| `LLM_MODEL` | `gpt-4.1-mini` | Model identifier |
+| `LLM_MODEL` | `gpt-5.4-mini` | Model identifier |
+| `LLM_REASONING_EFFORT` | unset | Optional reasoning effort sent to the endpoint. Check which levels the selected model accepts |
 | `LLM_CONTEXT_TOKENS` | `24000` | Request budget. Set it within the model's documented context window |
 | `LLM_OUTPUT_TOKENS` | `3000` | Completion budget for each call |
 | `LLM_INPUT_USD_PER_MILLION`, `LLM_OUTPUT_USD_PER_MILLION` | unset | Optional token prices for estimating per-review cost |
@@ -56,6 +57,22 @@ flowchart LR
 4. **Critique.** Remove exact duplicates and low-confidence candidates. Ask the critic to keep only evidence-backed candidate IDs and prefer one comment per root cause. Recheck the IDs locally.
 5. **Compile.** Sort the surviving comments and report coverage gaps and usage. Failed chunks and critic batches are recorded independently so successful work remains available.
 
+## Model and usage plan
+
+Start the benchmark with `LLM_MODEL=gpt-5.4-mini` and `LLM_REASONING_EFFORT=low`. The CLI uses one model and effort setting for all model stages in a run. The stage-specific settings below are candidates to test after measuring that baseline. Effort and token usage are different. A low-effort pass can still use many input tokens when it reviews every chunk. [GPT-5.4 mini model reference](https://developers.openai.com/api/docs/models/gpt-5.4-mini).
+
+| Stage | Model and effort | Expected usage and next step |
+| --- | --- | --- |
+| GitHub ingestion and chunking | No model | Zero model tokens. Measure file coverage and chunk counts. |
+| Change understanding | GPT-5.4 mini, low | Short outputs across every chunk. Compare GPT-6 Luna for summaries after establishing the baseline. |
+| Security review | GPT-5.4 mini, low initially | Reads every chunk. Try medium effort on difficult cases if the baseline misses verified defects. |
+| Logic and error handling | GPT-5.4 mini, low initially | Reads every chunk. Try medium effort on known misses, especially lifecycle and cross-file problems. |
+| Missing tests | GPT-5.4 mini, low | Reads every chunk and a bounded sample of changed test summaries. Monitor false alarms on clean controls. |
+| Critic | GPT-5.4 mini, low initially | Runs on candidate batches only. Test medium effort against held-out controls if unsupported warnings survive. |
+| Final report and benchmark scoring | No model | Zero additional model tokens. The report records requests, tokens, and estimated cost when rates are supplied. |
+
+Reserve high effort for a focused comparison on difficult, labeled changes. Use the same diffs and scoring rules for each comparison and keep the configuration that improves measured quality at an acceptable cost. Check platform rates before estimating dollars. [GPT-6 Luna model reference](https://developers.openai.com/api/docs/models/gpt-6-luna), [OpenAI API pricing](https://developers.openai.com/api/docs/pricing).
+
 ```text
 reviewer/
   cli.py, config.py       Entry point and environment settings
@@ -79,8 +96,8 @@ The sample uses two historical pytest regression-introducing commits and one pai
 # Check snapshot provenance fields, patch syntax and label anchors offline.
 code-review-eval evals/sample.json --validate-only
 
-# Run the configured model against cached diffs, with no GitHub requests.
-code-review-eval evals/sample.json --write-reports reports.json
+# Run the baseline against cached diffs, with no GitHub requests.
+LLM_MODEL=gpt-5.4-mini LLM_REASONING_EFFORT=low code-review-eval evals/sample.json --write-reports reports.json
 
 # Run the scorer entirely offline against saved reports.
 code-review-eval evals/sample.json --reports reports.json
@@ -98,6 +115,6 @@ Datasets can be a JSON array or JSONL with one case per line. Each case names a 
 | Run | Bug cases | True positives | Bug catch rate | Clean controls | False positives | False alarm rate |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Scripted scorer test | 2 | 1 | 50% | 1 | 1 | 100% |
-| Live model on bundled dataset | 2 | — | — | 1 | — | — |
+| GPT-5.4 mini, low effort, pending API credential | 2 | — | — | 1 | — | — |
 
 The scripted row checks the scoring arithmetic with deliberately supplied reports. Live model quality remains unmeasured because this workspace had no configured model credentials or local endpoint. Three cached commit diffs passed offline validation, and the paired fix was also fetched through the live PR ingestion path.

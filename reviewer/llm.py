@@ -96,6 +96,8 @@ class OpenAIModel:
                 "json_schema": {"name": schema.__name__, "strict": True, "schema": shape},
             },
         }
+        if self.settings.llm_reasoning_effort is not None:
+            body["reasoning_effort"] = self.settings.llm_reasoning_effort
         feedback = ""
         for _ in range(self.settings.llm_validation_attempts):
             body["messages"] = messages + ([{"role": "system", "content": feedback}] if feedback else [])
