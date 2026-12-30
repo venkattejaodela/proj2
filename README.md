@@ -1,0 +1,103 @@
+# Agentic Code Reviewer
+
+Agentic Code Reviewer reads GitHub pull requests and commits and returns a line-numbered JSON review. Three specialized passes check for security issues, logic and error-handling bugs, and missing tests. A separate critic checks whether each candidate is supported by the diff.
+
+## Setup
+
+Use Python 3.11 or newer. For a reproducible development environment, run `uv sync --locked --extra test` and prefix the following commands with `uv run`. A standard virtual environment also works.
+
+```sh
+python -m pip install -e ".[test]"
+python -m pytest -q
+```
+
+Set `LLM_API_KEY` or `OPENAI_API_KEY` for the default hosted endpoint. Set `GITHUB_TOKEN` for private repository access or higher GitHub rate limits. Give the token read access to pull requests and repository contents as needed.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible Chat Completions endpoint that supports strict `json_schema` and `max_completion_tokens` |
+| `LLM_MODEL` | `gpt-4.1-mini` | Model identifier |
+| `LLM_CONTEXT_TOKENS` | `24000` | Request budget. Set it within the model's documented context window |
+| `LLM_OUTPUT_TOKENS` | `3000` | Completion budget for each call |
+| `LLM_INPUT_USD_PER_MILLION`, `LLM_OUTPUT_USD_PER_MILLION` | unset | Optional token prices for estimating per-review cost |
+| `HTTP_ATTEMPTS` | `4` | Transport attempts per API request, including the first |
+| `LLM_VALIDATION_ATTEMPTS` | `3` | Structured inference attempts, including the first |
+| `HTTP_TIMEOUT_SECONDS` | `60` | HTTP timeout for connect, read, write and pool operations |
+
+An explicitly configured compatible endpoint can run without a bearer token. Review requests send changed source text and derived analysis to the configured model endpoint. The CLI reads GitHub data and writes the report locally.
+
+## Run a review
+
+```sh
+code-review pytest-dev/pytest --pr 12368
+code-review pytest-dev/pytest --commit 0dc036035107b213c9b73bf965cbd7356111b85a
+```
+
+Standard output is a Pydantic-validated JSON report. Each finding includes `file_path`, `line_number`, `line_side`, `category`, `severity`, `issue_summary`, and `suggested_fix`. Lines on `RIGHT` refer to added lines in the new version. Lines on `LEFT` refer to deleted lines in the old version. For renames, `file_path` is the current GitHub diff path. The report includes the reviewed SHA, chunk and file counts, skipped file paths, stage failures, and usage.
+
+Exit codes are `0` for complete coverage of reviewable text, `2` for partial coverage, `3` when failures leave no completed analysis pass, and `64` for configuration or argument errors. Operational diagnostics go to standard error. Inspect `failures` and `skipped_files` even when `findings` is empty.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[GitHub REST or offline snapshot] --> B[Ingest and chunk]
+    B --> C[Summarize and combine]
+    C --> D[Security pass]
+    D --> E[Logic and error pass]
+    E --> F[Test coverage pass]
+    F --> G[Deduplicate and critique]
+    G --> H[Validated review and coverage]
+```
+
+1. **Ingest.** Follow GitHub pagination, pin commit pages, and check the PR head and base across pagination. Validate each patch against its hunk headers and file totals. Recover missing text patches from bounded snapshots when possible.
+2. **Understand.** Summarize each chunk and combine bounded groups into a review-level scope summary. Pass the overall and neighboring summaries downstream alongside the source chunk.
+3. **Review.** Run each specialty against every chunk. Validate the response types, the stage's categories, and the changed-line anchors. Provide a bounded sample of changed test summaries as coverage context.
+4. **Critique.** Remove exact duplicates and low-confidence candidates. Ask the critic to keep only evidence-backed candidate IDs and prefer one comment per root cause. Recheck the IDs locally.
+5. **Compile.** Sort the surviving comments and report coverage gaps and usage. Failed chunks and critic batches are recorded independently so successful work remains available.
+
+```text
+reviewer/
+  cli.py, config.py       Entry point and environment settings
+  github.py, diff.py      REST ingestion and line-aware chunking
+  graph.py, prompts.py    LangGraph nodes and stage instructions
+  models.py               Pydantic input, output and inference contracts
+  llm.py, retry.py        Structured inference, retries and usage
+evals/
+  run.py, scoring.py      Local evaluation and metric calculation
+  sample.json             Pinned bug labels and clean control
+  snapshots/              Cached upstream GitHub diffs and license
+tests/                    Diff, transport, graph and scorer tests
+DECISIONS.md               Engineering trade-offs
+```
+
+## Benchmark
+
+The sample uses two historical pytest regression-introducing commits and one paired fix as a clean control. The labels use a changed-line range, category, and multiple symptom patterns to distinguish the known bug from an unrelated warning on the same line. The clean label is scoped to the bundled diff and is subject to re-adjudication if a reviewer finds a valid issue. See the maintainer reports and snapshot license. [Static method regression](https://github.com/pytest-dev/pytest/issues/12065), [unittest retention regression](https://github.com/pytest-dev/pytest/issues/12367).
+
+```sh
+# Check snapshot provenance fields, patch syntax and label anchors offline.
+code-review-eval evals/sample.json --validate-only
+
+# Run the configured model against cached diffs, with no GitHub requests.
+code-review-eval evals/sample.json --write-reports reports.json
+
+# Run the scorer entirely offline against saved reports.
+code-review-eval evals/sample.json --reports reports.json
+
+# Print the JSON Schema for dataset authors.
+code-review-eval --schema
+```
+
+Datasets can be a JSON array or JSONL with one case per line. Each case names a pinned repository commit, a relative snapshot path, a historical issue and fix SHA, and its expected bugs or clean-control annotation. Snapshots use the `ChangeSet` model in `reviewer/models.py`. For additional cases, save `GitHubClient.fetch(repo, commit=sha).model_dump_json()` as a snapshot, then add labels referencing changed lines in that snapshot. Keep bug labels and fix descriptions out of model input. When tuning prompts, use a held-out set to measure whether lower noise preserves bug catch rate.
+
+- **True positives** count distinct labeled bugs matched by a finding. **Bug catch rate** divides that count by all labeled bugs, including bugs missed in incomplete runs.
+- **False positives** count warnings in clean controls. **False alarm rate** is the share of resolved clean controls with at least one warning. A clean case with an incomplete review and zero findings is unresolved. The report includes complete, partial, and failed review counts.
+- The scorer assigns each finding to at most one bug. Evidence patterns are a transparent approximation of semantic equivalence. Inspect per-case findings when a correct claim uses unexpected wording, or when a clean control reveals a new defect.
+
+| Run | Bug cases | True positives | Bug catch rate | Clean controls | False positives | False alarm rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Scripted scorer test | 2 | 1 | 50% | 1 | 1 | 100% |
+| Live model on bundled dataset | 2 | — | — | 1 | — | — |
+
+The scripted row checks the scoring arithmetic with deliberately supplied reports. Live model quality remains unmeasured because this workspace had no configured model credentials or local endpoint. Three cached commit diffs passed offline validation, and the paired fix was also fetched through the live PR ingestion path.

@@ -1,0 +1,44 @@
+{
+  "target": "pytest-dev/pytest@0dc036035107b213c9b73bf965cbd7356111b85a",
+  "revision": "0dc036035107b213c9b73bf965cbd7356111b85a",
+  "files": [
+    {
+      "file_path": "changelog/12065.bugfix.rst",
+      "previous_path": null,
+      "status": "added",
+      "patch": "@@ -0,0 +1,4 @@\n+Fixed a regression in pytest 8.0.0 where test classes containing ``setup_method`` and tests using ``@staticmethod`` or ``@classmethod`` would crash with ``AttributeError: 'NoneType' object has no attribute 'setup_method'``.\n+\n+Now the :attr:`request.instance <pytest.FixtureRequest.instance>` attribute of tests using ``@staticmethod`` and ``@classmethod`` is no longer ``None``, but a fresh instance of the class, like in non-static methods.\n+Previously it was ``None``, and all fixtures of such tests would share a single ``self``."
+    },
+    {
+      "file_path": "src/_pytest/fixtures.py",
+      "previous_path": null,
+      "status": "modified",
+      "patch": "@@ -470,8 +470,9 @@ def cls(self):\n     @property\n     def instance(self):\n         \"\"\"Instance (can be None) on which test function was collected.\"\"\"\n-        function = getattr(self, \"function\", None)\n-        return getattr(function, \"__self__\", None)\n+        if self.scope != \"function\":\n+            return None\n+        return getattr(self._pyfuncitem, \"instance\", None)\n \n     @property\n     def module(self):"
+    },
+    {
+      "file_path": "src/_pytest/python.py",
+      "previous_path": null,
+      "status": "modified",
+      "patch": "@@ -302,10 +302,10 @@ def instance(self):\n         \"\"\"Python instance object the function is bound to.\n \n         Returns None if not a test method, e.g. for a standalone test function,\n-        a staticmethod, a class or a module.\n+        a class or a module.\n         \"\"\"\n-        node = self.getparent(Function)\n-        return getattr(node.obj, \"__self__\", None) if node is not None else None\n+        # Overridden by Function.\n+        return None\n \n     @property\n     def obj(self):\n@@ -1702,7 +1702,8 @@ def __init__(\n         super().__init__(name, parent, config=config, session=session)\n \n         if callobj is not NOTSET:\n-            self.obj = callobj\n+            self._obj = callobj\n+            self._instance = getattr(callobj, \"__self__\", None)\n \n         #: Original function name, without any decorations (for example\n         #: parametrization adds a ``\"[...]\"`` suffix to function names), used to access\n@@ -1752,12 +1753,31 @@ def function(self):\n         \"\"\"Underlying python 'function' object.\"\"\"\n         return getimfunc(self.obj)\n \n-    def _getobj(self):\n-        assert self.parent is not None\n+    @property\n+    def instance(self):\n+        try:\n+            return self._instance\n+        except AttributeError:\n+            if isinstance(self.parent, Class):\n+                # Each Function gets a fresh class instance.\n+                self._instance = self._getinstance()\n+            else:\n+                self._instance = None\n+        return self._instance\n+\n+    def _getinstance(self):\n         if isinstance(self.parent, Class):\n             # Each Function gets a fresh class instance.\n-            parent_obj = self.parent.newinstance()\n+            return self.parent.newinstance()\n+        else:\n+            return None\n+\n+    def _getobj(self):\n+        instance = self.instance\n+        if instance is not None:\n+            parent_obj = instance\n         else:\n+            assert self.parent is not None\n             parent_obj = self.parent.obj  # type: ignore[attr-defined]\n         return getattr(parent_obj, self.originalname)\n "
+    },
+    {
+      "file_path": "src/_pytest/unittest.py",
+      "previous_path": null,
+      "status": "modified",
+      "patch": "@@ -177,16 +177,15 @@ class TestCaseFunction(Function):\n     nofuncargs = True\n     _excinfo: Optional[List[_pytest._code.ExceptionInfo[BaseException]]] = None\n \n-    def _getobj(self):\n+    def _getinstance(self):\n         assert isinstance(self.parent, UnitTestCase)\n-        testcase = self.parent.obj(self.name)\n-        return getattr(testcase, self.name)\n+        return self.parent.obj(self.name)\n \n     # Backward compat for pytest-django; can be removed after pytest-django\n     # updates + some slack.\n     @property\n     def _testcase(self):\n-        return self._obj.__self__\n+        return self.instance\n \n     def setup(self) -> None:\n         # A bound method to be called during teardown() if set (see 'runtest()').\n@@ -296,7 +295,8 @@ def addDuration(self, testcase: \"unittest.TestCase\", elapsed: float) -> None:\n     def runtest(self) -> None:\n         from _pytest.debugging import maybe_wrap_pytest_function_for_tracing\n \n-        testcase = self.obj.__self__\n+        testcase = self.instance\n+        assert testcase is not None\n \n         maybe_wrap_pytest_function_for_tracing(self)\n "
+    },
+    {
+      "file_path": "testing/python/fixtures.py",
+      "previous_path": null,
+      "status": "modified",
+      "patch": "@@ -4577,3 +4577,48 @@ def test_deduplicate_names() -> None:\n     assert items == (\"a\", \"b\", \"c\", \"d\")\n     items = deduplicate_names((*items, \"g\", \"f\", \"g\", \"e\", \"b\"))\n     assert items == (\"a\", \"b\", \"c\", \"d\", \"g\", \"f\", \"e\")\n+\n+\n+def test_staticmethod_classmethod_fixture_instance(pytester: Pytester) -> None:\n+    \"\"\"Ensure that static and class methods get and have access to a fresh\n+    instance.\n+\n+    This also ensures `setup_method` works well with static and class methods.\n+\n+    Regression test for #12065.\n+    \"\"\"\n+    pytester.makepyfile(\n+        \"\"\"\n+        import pytest\n+\n+        class Test:\n+            ran_setup_method = False\n+            ran_fixture = False\n+\n+            def setup_method(self):\n+                assert not self.ran_setup_method\n+                self.ran_setup_method = True\n+\n+            @pytest.fixture(autouse=True)\n+            def fixture(self):\n+                assert not self.ran_fixture\n+                self.ran_fixture = True\n+\n+            def test_method(self):\n+                assert self.ran_setup_method\n+                assert self.ran_fixture\n+\n+            @staticmethod\n+            def test_1(request):\n+                assert request.instance.ran_setup_method\n+                assert request.instance.ran_fixture\n+\n+            @classmethod\n+            def test_2(cls, request):\n+                assert request.instance.ran_setup_method\n+                assert request.instance.ran_fixture\n+        \"\"\"\n+    )\n+    result = pytester.runpytest()\n+    assert result.ret == ExitCode.OK\n+    result.assert_outcomes(passed=3)"
+    },
+    {
+      "file_path": "testing/python/integration.py",
+      "previous_path": null,
+      "status": "modified",
+      "patch": "@@ -410,22 +410,37 @@ def test_function_instance(pytester: Pytester) -> None:\n     items = pytester.getitems(\n         \"\"\"\n         def test_func(): pass\n+\n         class TestIt:\n             def test_method(self): pass\n+\n             @classmethod\n             def test_class(cls): pass\n+\n             @staticmethod\n             def test_static(): pass\n         \"\"\"\n     )\n     assert len(items) == 4\n+\n     assert isinstance(items[0], Function)\n     assert items[0].name == \"test_func\"\n     assert items[0].instance is None\n+\n     assert isinstance(items[1], Function)\n     assert items[1].name == \"test_method\"\n     assert items[1].instance is not None\n     assert items[1].instance.__class__.__name__ == \"TestIt\"\n+\n+    # Even class and static methods get an instance!\n+    # This is the instance used for bound fixture methods, which\n+    # class/staticmethod tests are perfectly able to request.\n+    assert isinstance(items[2], Function)\n+    assert items[2].name == \"test_class\"\n+    assert items[2].instance is not None\n+\n     assert isinstance(items[3], Function)\n     assert items[3].name == \"test_static\"\n-    assert items[3].instance is None\n+    assert items[3].instance is not None\n+\n+    assert items[1].instance is not items[2].instance is not items[3].instance"
+    }
+  ],
+  "failures": [],
+  "skipped_files": []
+}

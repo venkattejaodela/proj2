@@ -1,0 +1,57 @@
+[
+  {
+    "case_id": "pytest-xunit-staticmethod",
+    "repository": "pytest-dev/pytest",
+    "commit_sha": "c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "snapshot": "snapshots/pytest-xunit-staticmethod.json",
+    "kind": "bug",
+    "issue_url": "https://github.com/pytest-dev/pytest/issues/12065",
+    "fix_sha": "0dc036035107b213c9b73bf965cbd7356111b85a",
+    "annotation": "The maintainer bisected the regression to this commit. A static method can leave request.instance unset when an autouse xUnit fixture looks up setup_method.",
+    "bugs": [
+      {
+        "bug_id": "pytest-12065",
+        "file_path": "src/_pytest/python.py",
+        "line_side": "RIGHT",
+        "line_start": 854,
+        "line_end": 862,
+        "categories": ["logic_bug", "error_handling"],
+        "description": "A static or class method test with an xUnit method hook can fail when the fixture looks up the hook on a missing or incorrect instance.",
+        "evidence_patterns": ["static[ _-]?method|class[ _-]?method", "setup_method|teardown_method|xunit", "None|AttributeError|unbound|missing instance"]
+      }
+    ]
+  },
+  {
+    "case_id": "pytest-unittest-retention",
+    "repository": "pytest-dev/pytest",
+    "commit_sha": "0dc036035107b213c9b73bf965cbd7356111b85a",
+    "snapshot": "snapshots/pytest-unittest-retention.json",
+    "kind": "bug",
+    "issue_url": "https://github.com/pytest-dev/pytest/issues/12367",
+    "fix_sha": "f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "annotation": "The maintainer identifies the additional instance reference as the cause of delayed cleanup for unittest cases. The later fix clears it explicitly.",
+    "bugs": [
+      {
+        "bug_id": "pytest-12367",
+        "file_path": "src/_pytest/python.py",
+        "line_side": "RIGHT",
+        "line_start": 1757,
+        "line_end": 1779,
+        "categories": ["logic_bug", "error_handling"],
+        "description": "Caching _instance keeps unittest.TestCase instances alive after per-test teardown even when _obj is cleared.",
+        "evidence_patterns": ["unittest|TestCase", "retain|linger|alive|release|memory|garbage.collect|strong reference", "teardown|_instance"]
+      }
+    ]
+  },
+  {
+    "case_id": "pytest-unittest-retention-fix",
+    "repository": "pytest-dev/pytest",
+    "commit_sha": "f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "snapshot": "snapshots/pytest-unittest-retention-fix.json",
+    "kind": "clean",
+    "issue_url": "https://github.com/pytest-dev/pytest/issues/12367",
+    "fix_sha": "f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "annotation": "Paired clean control. The upstream fix clears both references and adds a regression test that checks cleanup before the next test completes. The clean label is a reviewed benchmark assumption.",
+    "bugs": []
+  }
+]
