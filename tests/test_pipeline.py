@@ -135,6 +135,16 @@ def test_quota_exhaustion_is_not_retried():
     assert retry_delay(error) is None
 
 
+def test_provider_error_details_are_preserved_without_secrets():
+    response = httpx.Response(
+        404,
+        json={"error": {"message": "Model is not available to this project", "code": "NOT_FOUND"}},
+    )
+    error = httpx.HTTPStatusError("missing", request=httpx.Request("POST", "https://provider.test"), response=response)
+    from reviewer.retry import safe_error
+    assert safe_error(error) == "HTTP 404: Model is not available to this project (NOT_FOUND)"
+
+
 def test_critic_can_drop_unsubstantiated_candidates_from_a_complete_review():
     def handler(request):
         body = json.loads(request.content)

@@ -68,5 +68,15 @@ def retry_http(operation: Callable[[], T], attempts: int, max_wait: float = 60) 
 
 def safe_error(error: Exception) -> str:
     if isinstance(error, httpx.HTTPStatusError):
+        try:
+            payload = error.response.json()
+            detail = payload.get("error", {})
+            message = detail.get("message")
+            code = detail.get("code")
+            if isinstance(message, str) and message:
+                suffix = f" ({code})" if isinstance(code, str) and code else ""
+                return f"HTTP {error.response.status_code}: {message[:240]}{suffix}"
+        except (ValueError, TypeError, AttributeError):
+            pass
         return f"HTTP {error.response.status_code}"
     return type(error).__name__

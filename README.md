@@ -30,13 +30,13 @@ For a no-cost Google AI Studio attempt, create a key at [Google AI Studio](https
 ```powershell
 $env:GEMINI_API_KEY = 'paste-key-only-in-your-local-terminal'
 $env:LLM_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/'
-$env:LLM_MODEL = 'gemini-2.5-flash-lite'
+$env:LLM_MODEL = 'gemini-3.1-flash-lite'
 $env:LLM_REASONING_EFFORT = 'low'
 code-review-eval evals/sample.json --write-reports evals/gemini-reports.json
 code-review-eval evals/sample.json --reports evals/gemini-reports.json
 ```
 
-Model availability and free-tier limits are project-specific. If `gemini-2.5-flash-lite` is unavailable, select an available Flash-Lite or Flash model in AI Studio and change `LLM_MODEL`. The reviewer records provider-reported usage when Gemini returns it. The evaluator saves each completed case atomically, so an interrupted free-tier run preserves the completed cases in the report file. Run the scorer after all cases finish.
+Model availability and free-tier limits are project-specific. The older `gemini-2.5-flash-lite` model can return HTTP 404 for projects that are not eligible for it. Select an available Flash-Lite or Flash model in AI Studio and change `LLM_MODEL`. The reviewer records provider-reported usage when Gemini returns it. The evaluator saves each completed case atomically, so an interrupted free-tier run preserves the completed cases in the report file. Run the scorer after all cases finish.
 
 An explicitly configured compatible endpoint can run without a bearer token. Review requests send changed source text and derived analysis to the configured model endpoint. The CLI reads GitHub data and writes the report locally.
 
