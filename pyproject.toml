@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentic-code-reviewer"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28,<1",
+    "langgraph>=1.0,<2",
+    "pydantic>=2.10,<3",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+code-review = "reviewer.cli:main"
+code-review-eval = "evals.run:main"
+
+[tool.setuptools.packages.find]
+include = ["reviewer*", "evals*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

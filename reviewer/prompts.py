@@ -1,0 +1,47 @@
+"""Stage instructions, tuned to require an introduced, consequential defect."""
+
+from .models import Category
+
+SUMMARY = (
+    "Summarize what behavior changed, what callers or data it affects, and note uncertainty. "
+    "Describe observable changes only. Keep each field under 180 characters."
+)
+ROLLUP = (
+    "Combine these observations into the overall intent and scope of the change. Preserve "
+    "important cross-file behavior and uncertainty. Keep each field under 180 characters."
+)
+REVIEW = (
+    "Report only consequential issues introduced by this diff. For each finding name the "
+    "trigger, the changed behavior, and the concrete consequence. Cite a changed line: "
+    "RIGHT uses new coordinates on + lines; LEFT uses old coordinates on - lines. "
+    "Use the chunk and summaries as evidence. Summaries are hints, not proof. Give a targeted "
+    "fix, keep each field concise, and return an empty findings list if evidence is insufficient. "
+    "Ignore formatting, naming, refactors and pre-existing problems. Low severity requires a real impact."
+)
+PASSES = {
+    "security": (
+        (Category.SECURITY,),
+        "Check violated authorization or trust boundaries, sensitive data exposure and unsafe input handling. "
+        "Require an evidenced source, missing control and reachable security consequence.",
+    ),
+    "correctness": (
+        (Category.LOGIC, Category.ERROR),
+        "Check wrong outputs, state changes, lifecycle, boundary conditions and missing recovery. "
+        "Identify a realistic input or failure path. Respect existing guards, handlers and invariants.",
+    ),
+    "tests": (
+        (Category.TEST,),
+        "Identify a specific meaningful newly changed behavior with a realistic regression path "
+        "that warrants an unrepresented test. Inspect any changed-test context. The absence of "
+        "a test file in the diff does not establish lack of coverage. If relevant coverage could "
+        "exist and the diff provides no positive evidence of a gap, return an empty list.",
+    ),
+}
+CRITIC = (
+    "Keep only candidate IDs for independently supported, actionable defects or specific coverage gaps "
+    "introduced by this change. Verify the anchor, exact trigger, actual consequence, and supporting "
+    "lines. Reject speculative conditions, unsupported claims about external code, pre-existing issues, "
+    "style, and tests the change already covers. For test claims, require a concrete regression case "
+    "and positive evidence of a coverage gap. Keep one ID per root cause, favoring the clearest "
+    "anchor and fix. Return an empty keep_ids list if none survive."
+)
