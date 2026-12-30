@@ -56,6 +56,13 @@ def load_snapshot(root: Path, case: Case) -> ChangeSet:
     return changes
 
 
+def save_reports(path: Path, reports: dict[str, ReviewReport]) -> None:
+    """Persist completed cases atomically so an interrupted free-tier run keeps progress."""
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_bytes(REPORTS.dump_json(reports, indent=2) + b"\n")
+    temporary.replace(path)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path, nargs="?")
@@ -84,9 +91,11 @@ def main(argv: list[str] | None = None) -> int:
             settings = Settings.from_env()
             with model_client(settings) as client:
                 reviewer = Reviewer(OpenAIModel(client, settings), settings)
-                reports = {key: reviewer.review(value) for key, value in snapshots.items()}
-            if args.write_reports:
-                args.write_reports.write_bytes(REPORTS.dump_json(reports, indent=2) + b"\n")
+                reports = {}
+                for key, value in snapshots.items():
+                    reports[key] = reviewer.review(value)
+                    if args.write_reports:
+                        save_reports(args.write_reports, reports)
         metrics = score(cases, reports)
     except (OSError, ValueError, PatchError, httpx.InvalidURL) as error:
         print(f"Evaluation error: {str(error).splitlines()[0]}", file=sys.stderr)

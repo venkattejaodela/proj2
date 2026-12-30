@@ -36,7 +36,7 @@ code-review-eval evals/sample.json --write-reports evals/gemini-reports.json
 code-review-eval evals/sample.json --reports evals/gemini-reports.json
 ```
 
-Model availability and free-tier limits are project-specific. If `gemini-2.5-flash-lite` is unavailable, select an available Flash-Lite or Flash model in AI Studio and change `LLM_MODEL`. The reviewer records provider-reported usage when Gemini returns it. A free-tier quota error leaves a partial report with the failed stage in `failures`.
+Model availability and free-tier limits are project-specific. If `gemini-2.5-flash-lite` is unavailable, select an available Flash-Lite or Flash model in AI Studio and change `LLM_MODEL`. The reviewer records provider-reported usage when Gemini returns it. The evaluator saves each completed case atomically, so an interrupted free-tier run preserves the completed cases in the report file. Run the scorer after all cases finish.
 
 An explicitly configured compatible endpoint can run without a bearer token. Review requests send changed source text and derived analysis to the configured model endpoint. The CLI reads GitHub data and writes the report locally.
 
