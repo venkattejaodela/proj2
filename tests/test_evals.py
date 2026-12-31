@@ -10,7 +10,8 @@ from reviewer.context import ReviewContext
 from reviewer.diff import chunk_file
 from reviewer.graph import Reviewer
 from reviewer.llm import OpenAIModel
-from reviewer.models import Category, ReviewComment, ReviewReport, Severity, Usage
+from reviewer.models import Category, ChangeSummary, ReviewComment, ReviewReport, Severity, Usage
+from reviewer.python_checks import check_python_sources
 
 DATASET = Path(__file__).resolve().parents[1] / "evals" / "sample.json"
 
@@ -67,6 +68,41 @@ def sample_reports(cases):
             skipped_files=[], findings=findings, failures=[], usage=Usage(),
         )
     return reports
+
+
+def test_python_source_checks_match_both_bugs_through_the_reviewer():
+    class EmptyModel:
+        def call(self, instruction, data, schema, meter, validate=None):
+            if schema is ChangeSummary:
+                return schema(intent="Review test fixtures.", scope="Changed fixture handling.")
+            return schema(findings=[])
+
+    cases = load_cases(DATASET)
+    reviewer = Reviewer(EmptyModel(), Settings())
+    reports = {
+        case.case_id: reviewer.review(load_snapshot(DATASET.parent, case))
+        for case in cases
+    }
+    metrics = score(cases, reports)
+    assert metrics.complete_reviews == 3
+    assert metrics.true_positives == 2
+    assert metrics.false_positives == 0
+
+
+def test_python_source_checks_respect_fixed_lookup_and_teardown():
+    cases = load_cases(DATASET)
+    fixes = [
+        ("src/_pytest/fixtures.py", 'getattr(function, "__self__", None)', "self._pyfuncitem.instance"),
+        ("src/_pytest/unittest.py", "self._obj = None", "self._obj = None\n        self._instance = None"),
+    ]
+    for case, (path, before, after) in zip(cases[:2], fixes, strict=True):
+        changes = load_snapshot(DATASET.parent, case)
+        chunks = [chunk for i, file in enumerate(changes.files) for chunk in chunk_file(file, i, 6000)]
+        source = changes.source_context
+        assert before in source[path]
+        fixed = {**source, path: source[path].replace(before, after)}
+        assert check_python_sources(chunks, source)
+        assert check_python_sources(chunks, fixed) == []
 
 
 def test_offline_report_scoring_measures_bugs_and_clean_alarms(tmp_path, capsys):

@@ -1,0 +1,109 @@
+{
+  "pytest-xunit-staticmethod": {
+    "target": "pytest-dev/pytest@c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "revision": "c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "status": "complete",
+    "chunks_total": 10,
+    "files_with_chunks": 2,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 855,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "A staticmethod test with setup_method can raise AttributeError. The fixture derives the receiver from the function's __self__, which is absent for a staticmethod, and then resolves setup_method on None.",
+        "suggested_fix": "Resolve the per-test class instance from the collected item before binding the hook. Cover a class with both a method hook and a staticmethod test."
+      }
+    ],
+    "failures": [],
+    "usage": {
+      "requests": 58,
+      "responses_without_usage": 13,
+      "input_tokens": 127226,
+      "output_tokens": 5492,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention": {
+    "target": "pytest-dev/pytest@0dc036035107b213c9b73bf965cbd7356111b85a",
+    "revision": "0dc036035107b213c9b73bf965cbd7356111b85a",
+    "status": "complete",
+    "chunks_total": 10,
+    "files_with_chunks": 6,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "src/_pytest/fixtures.py",
+        "line_number": 473,
+        "line_side": "RIGHT",
+        "category": "missing_test",
+        "severity": "medium",
+        "issue_summary": "Logic change in FixtureRequest.instance resolution is not accompanied by a test case.",
+        "suggested_fix": "Add a regression test in the test suite that verifies fixtures still resolve correctly when used with methods decorated with @staticmethod or @classmethod within a class, specifically asserting that request.instance is not None."
+      },
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 1705,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "Inconsistent state management of the `instance` attribute",
+        "suggested_fix": "Ensure that if `_instance` is initialized via `callobj.__self__` during `__init__`, it is consistent with the lazy-loading logic in the `instance` property that creates a new class instance if `self.parent` is a `Class`."
+      },
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 1758,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "AttributeError-based control flow in property is fragile",
+        "suggested_fix": "Use `hasattr(self, '_instance')` or a sentinel value instead of relying on catching `AttributeError` for flow control in the `instance` property."
+      },
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 1763,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "TestCaseFunction retains the test instance after teardown. The inherited instance property caches the instance in _instance, and teardown clears other state while leaving that strong reference alive.",
+        "suggested_fix": "Clear self._instance in TestCaseFunction.teardown after the last use of the test instance."
+      },
+      {
+        "file_path": "testing/python/integration.py",
+        "line_number": 446,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "low",
+        "issue_summary": "Chained comparison in assertion may be misinterpreted or hide object equality issues.",
+        "suggested_fix": "Use separate assertions: assert items[1].instance is not items[2].instance and assert items[2].instance is not items[3].instance"
+      }
+    ],
+    "failures": [],
+    "usage": {
+      "requests": 30,
+      "responses_without_usage": 5,
+      "input_tokens": 65785,
+      "output_tokens": 3320,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention-fix": {
+    "target": "pytest-dev/pytest@f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "revision": "f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "status": "complete",
+    "chunks_total": 5,
+    "files_with_chunks": 3,
+    "skipped_files": [],
+    "findings": [],
+    "failures": [],
+    "usage": {
+      "requests": 19,
+      "responses_without_usage": 5,
+      "input_tokens": 30945,
+      "output_tokens": 2152,
+      "estimated_cost_usd": null
+    }
+  }
+}
