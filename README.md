@@ -139,6 +139,7 @@ Datasets can be a JSON array or JSONL with one case per line. Each case names a 
 | Gemini 3.1 Flash-Lite, low effort, partial | 2 | 0 | 0% | 1 | 2 | 100% |
 | Gemini 3.1 Flash-Lite, low effort, batched, partial | 2 | 0 | 0% | 1 | 1 | 100% |
 | Gemini 3.1 Flash-Lite, low effort, paced and checkpointed, complete | 2 | 0 | 0% | 1 | 1 | 100% |
+| Gemini 3.1 Flash-Lite, expanded source context, complete | 2 | 0 | 0% | 1 | 0 | 0% |
 
 The bundled live run used Gemini 3.1 Flash-Lite with low reasoning through Google AI Studio. All three cases completed as `partial` reviews because the free endpoint returned transient 503 responses, rate limits, read timeouts, and a small number of malformed outputs. The run made 121 requests, received 126,423 input tokens and 6,605 output tokens, and had 18 responses without provider usage metadata. Cost is therefore not estimated. The measured 0% bug catch rate and 100% false alarm rate describe this quota-constrained partial run, not a stable quality baseline. The full reports are stored in `evals/gemini-reports.json`.
 
@@ -147,3 +148,5 @@ The batched run used `--batched`, a 45-second HTTP timeout, up to three HTTP att
 The earlier batched run recorded zero complete and three partial reviews after HTTP 429 and 503 errors and responses that failed validation. The scripted row verifies the scorer with deliberately supplied reports.
 
 The paced and checkpointed run completed all three reviews with zero recorded stage failures. It used batches with automatic splitting, a limit of eight requests per minute, up to four HTTP attempts, up to two structured-output attempts, a 45-second HTTP timeout, and a 4,500-token completion limit. It recorded 68 requests, 139,675 reported input tokens, 6,506 reported output tokens, and 18 requests without usage metadata. Offline scoring reproduced the live metrics. The clean control received one warning, yielding a 100% false alarm rate for the single control. Neither of the two labeled bugs was detected. [Complete report](evals/gemini-resumed-reports.json).
+
+The expanded-source run completed all three reviews and scored zero warnings on the single clean control. Both labeled bugs were still missed. The run started at low effort with the same pacing and retry settings. Corrective requests after truncation used minimal reasoning and could increase the completion limit to 8,000 tokens. Checkpointed usage was 107 requests, 223,956 reported input tokens, 10,964 reported output tokens, and 23 requests without usage metadata. Uncheckpointed attempts from earlier invocations are excluded. Offline scoring reproduced the live metrics. [Expanded-source report](evals/gemini-context-reports.json).
