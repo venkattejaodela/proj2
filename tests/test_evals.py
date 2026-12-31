@@ -97,3 +97,48 @@ def test_batched_review_covers_the_same_chunks_with_fewer_requests():
     assert sum(report.usage.requests for report in batched) < 0.5 * sum(
         report.usage.requests for report in original
     )
+
+
+def test_quota_resume_and_invalid_batches_complete_all_cases(monkeypatch, tmp_path, capsys):
+    requests = []
+    fail_with_quota = True
+
+    def respond(request):
+        body = json.loads(request.content)
+        name = body["response_format"]["json_schema"]["name"]
+        data = json.loads(body["messages"][1]["content"])
+        requests.append((name, data))
+        if fail_with_quota and len(requests) == 2:
+            return httpx.Response(429)
+        summary = {"intent": "Change handling.", "scope": "Fixture lifecycle."}
+        if name == "BatchSummaries":
+            result = {"results": [
+                {"chunk_id": item["chunk"]["chunk_id"], **summary} for item in data["items"]
+            ]}
+        elif name == "BatchFindings":
+            result = {"results": []}
+        elif name == "Findings":
+            result = {"findings": []}
+        else:
+            result = summary
+        return httpx.Response(200, json={
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        })
+
+    monkeypatch.setattr("evals.run.model_client", lambda settings: httpx.Client(
+        base_url="https://provider.test", transport=httpx.MockTransport(respond),
+    ))
+    monkeypatch.setenv("HTTP_ATTEMPTS", "1")
+    monkeypatch.setenv("LLM_VALIDATION_ATTEMPTS", "1")
+    output = tmp_path / "report.json"
+    args = [str(DATASET), "--batched", "--checkpoint", str(tmp_path / "cache.sqlite"),
+            "--write-reports", str(output)]
+    assert main(args) == 2
+    assert "HTTP 429" in capsys.readouterr().err
+    first_request, blocked_request = requests
+    fail_with_quota = False
+    assert main(args) == 0
+    assert requests[2] == blocked_request
+    assert first_request not in requests[2:]
+    assert {report.status for report in REPORTS.validate_json(output.read_bytes()).values()} == {"complete"}

@@ -37,7 +37,7 @@ def test_transient_and_malformed_retries_are_metered(monkeypatch):
             return httpx.Response(429, headers={"Retry-After": "0"})
         if len(calls) == 2:
             return reply({"findings": [dict(FINDING, line_number="4")]})
-        assert "schema" in body["messages"][-1]["content"]
+        assert "violated the schema" in body["messages"][0]["content"]
         return reply({"findings": [FINDING]})
 
     settings = Settings(llm_reasoning_effort="low")
@@ -69,7 +69,7 @@ def test_graph_continues_after_failed_stage_and_rejects_bad_anchors():
             return httpx.Response(503)
         if "Allowed categories: missing_test" in instruction:
             return reply({"findings": []})
-        if body["messages"][-1]["role"] != "system":
+        if "Previous output was incomplete" not in instruction:
             return reply({"findings": [dict(FINDING, line_number=400)]})
         return reply({"findings": [FINDING, FINDING, dict(FINDING, confidence="low")]})
 

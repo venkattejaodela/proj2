@@ -33,12 +33,14 @@ $env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new('', $secure).Password
 $env:LLM_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/'
 $env:LLM_MODEL = 'gemini-3.1-flash-lite'
 $env:LLM_REASONING_EFFORT = 'low'
-code-review-eval evals/sample.json --batched --write-reports gemini-batched-reports.json
+code-review-eval evals/sample.json --batched --requests-per-minute 8 --checkpoint gemini.benchmark.sqlite --write-reports gemini-resumed-reports.json
 ```
 
 Model availability and free-tier limits are project-specific. The older `gemini-2.5-flash-lite` model can return HTTP 404 for projects that are not eligible for it. Select an available Flash-Lite or Flash model in AI Studio and change `LLM_MODEL`. The reviewer records provider-reported usage when Gemini returns it. The evaluator saves each completed case atomically, so an interrupted free-tier run preserves the completed cases in the report file. Run the scorer after all cases finish.
 
 `--batched` groups up to four chunks per summary or specialized review request. Groups shrink to fit the configured context budget. Each result must identify its source chunk and use valid line anchors. The critic can use adjacent hunks from the same file to check whether removed code has a replacement. The benchmark prints each case as it starts and emits metrics when the run finishes.
+
+When a batch still fails model validation after corrective retries, the reviewer splits it and retries the smaller groups. `--checkpoint` saves each validated response and remembers rejected batches so a rerun can split them immediately. The evaluator pauses if a provider error persists after retries. After the provider is available again, rerun the same command with the same checkpoint and model settings. Choose a new checkpoint for an independent benchmark. Keep the database local because it contains model-generated analysis. Reported usage includes replayed calls from the checkpoint. Attempts that paused an earlier invocation before a response was saved are excluded.
 
 An explicitly configured compatible endpoint can run without a bearer token. Review requests send changed source text and derived analysis to the configured model endpoint. The CLI reads GitHub data and writes the report locally.
 

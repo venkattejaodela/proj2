@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from itertools import islice
-from typing import TypedDict
+from typing import TypedDict, TypeVar
 
 import httpx
 from langgraph.graph import END, START, StateGraph
@@ -24,6 +24,7 @@ LOG = logging.getLogger(__name__)
 MODEL_FAILURES = (httpx.HTTPError, ModelError)
 SEVERITY_ORDER = {value: index for index, value in enumerate(Severity)}
 TEST_PATH = re.compile(r"(^|/)(tests?|specs?)(/|_)|[_.](test|spec)\.", re.IGNORECASE)
+T = TypeVar("T")
 
 
 class ChunkSummary(ChangeSummary):
@@ -134,19 +135,23 @@ class Reviewer:
         chunks = state["chunks"]
         instruction = prompts.SUMMARY + " Return one summary per chunk with its chunk_id."
         items = ({"chunk": chunk.model_dump()} for chunk in chunks)
+
+        def summarize(start: int, batch: list[dict]) -> dict[str, ChangeSummary]:
+            if len(batch) == 1:
+                return {chunks[start].chunk_id: self.model.call(
+                    prompts.SUMMARY, batch[0], ChangeSummary, state["meter"],
+                )}
+            result = self.model.call(
+                instruction, {"items": batch}, BatchSummaries, state["meter"],
+                lambda result: validate_batch_ids(result.results, batch),
+            )
+            return {entry.chunk_id: entry for entry in result.results}
+
         for start, batch in self._batches(items, instruction, BatchSummaries):
-            try:
-                if len(batch) == 1:
-                    summaries[chunks[start].chunk_id] = self.model.call(
-                        prompts.SUMMARY, batch[0], ChangeSummary, state["meter"],
-                    )
-                else:
-                    result = self.model.call(
-                        instruction, {"items": batch}, BatchSummaries, state["meter"],
-                        lambda result: validate_batch_ids(result.results, batch),
-                    )
-                    summaries.update({entry.chunk_id: entry for entry in result.results})
-            except MODEL_FAILURES as error:
+            for start, batch, result, error in self._recover_batch(start, batch, summarize):
+                if error is None:
+                    summaries.update(result)
+                    continue
                 for chunk in chunks[start:start + len(batch)]:
                     self._record_model(failures, "understand", chunk, error)
         for chunk in chunks:
@@ -203,12 +208,29 @@ class Reviewer:
             pending = pending[count:]
             start += count
 
+    def _recover_batch(
+        self, start: int, batch: list[dict], run: Callable[[int, list[dict]], T],
+    ) -> Iterator[tuple[int, list[dict], T | None, Exception | None]]:
+        try:
+            result = run(start, batch)
+        except MODEL_FAILURES as error:
+            if len(batch) > 1 and isinstance(error, ModelError):
+                middle = len(batch) // 2
+                LOG.info("Splitting a batch of %d chunks after model validation failed", len(batch))
+                yield from self._recover_batch(start, batch[:middle], run)
+                yield from self._recover_batch(start + middle, batch[middle:], run)
+            else:
+                yield start, batch, None, error
+        else:
+            yield start, batch, result, None
+
     def _pass_node(self, stage: str) -> Callable[[State], dict]:
         allowed, focus = prompts.PASSES[stage]
         instruction = f"{prompts.REVIEW} {focus} Allowed categories: {', '.join(allowed)}."
         batch_instruction = instruction + (
             " Return one result per input chunk with its chunk_id, including empty findings lists. "
-            "Use other chunks for context, but anchor each finding in its own result chunk."
+            "Use other chunks for context. Anchor each finding to a changed line in its own chunk. "
+            "For '+' lines use the new number and RIGHT. For '-' lines use the old number and LEFT."
         )
 
         def run(state: State) -> dict:
@@ -245,7 +267,7 @@ class Reviewer:
                         data["sample_of_changed_test_summaries"] = state["changed_test_context"]
                     yield data
 
-            for start, batch in self._batches(review_inputs(), batch_instruction, BatchFindings):
+            def review_batch(start: int, batch: list[dict]) -> dict[str, list[Candidate]]:
                 batch_chunks = {chunk.chunk_id: chunk for chunk in chunks[start:start + len(batch)]}
 
                 def validate_batch(result: BatchFindings) -> None:
@@ -253,24 +275,27 @@ class Reviewer:
                     for entry in result.results:
                         validate_findings(entry, batch_chunks[entry.chunk_id])
 
-                try:
-                    if len(batch) == 1:
-                        chunk = chunks[start]
-                        result = self.model.call(
-                            instruction, batch[0], Findings, state["meter"],
-                            lambda result: validate_findings(result, chunk),
-                        )
-                        candidates[chunk.chunk_id].extend(result.findings)
+                if len(batch) == 1:
+                    chunk = chunks[start]
+                    result = self.model.call(
+                        instruction, batch[0], Findings, state["meter"],
+                        lambda result: validate_findings(result, chunk),
+                    )
+                    return {chunk.chunk_id: result.findings}
+                response = self.model.call(
+                    batch_instruction, {"items": batch}, BatchFindings, state["meter"], validate_batch,
+                )
+                return {entry.chunk_id: entry.findings for entry in response.results}
+
+            for start, batch in self._batches(review_inputs(), batch_instruction, BatchFindings):
+                for start, batch, result, error in self._recover_batch(start, batch, review_batch):
+                    if error is None:
+                        for chunk_id, findings in result.items():
+                            candidates[chunk_id].extend(findings)
+                        successes += len(batch)
                     else:
-                        response = self.model.call(
-                            batch_instruction, {"items": batch}, BatchFindings, state["meter"], validate_batch,
-                        )
-                        for entry in response.results:
-                            candidates[entry.chunk_id].extend(entry.findings)
-                    successes += len(batch)
-                except MODEL_FAILURES as error:
-                    for chunk in batch_chunks.values():
-                        self._record_model(failures, stage, chunk, error)
+                        for chunk in chunks[start:start + len(batch)]:
+                            self._record_model(failures, stage, chunk, error)
             return {"candidates": dict(candidates), "successful_passes": successes, "failures": failures}
         return run
 

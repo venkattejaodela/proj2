@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import sqlite3
 import sys
+from contextlib import ExitStack, closing
 from pathlib import Path
 
 import httpx
@@ -15,6 +17,7 @@ from reviewer.graph import Reviewer
 from reviewer.llm import OpenAIModel
 from reviewer.models import ChangeSet, ReviewReport
 
+from .checkpoint import BenchmarkPaused, CheckpointModel, RequestPacer
 from .scoring import Case, score
 
 CASE_LIST = TypeAdapter(list[Case])
@@ -69,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reports", type=Path, help="Score saved reports without model or GitHub access")
     parser.add_argument("--write-reports", type=Path, help="Save full reports from a model run")
     parser.add_argument("--batched", action="store_true", help="Group benchmark chunks to reduce model calls")
+    parser.add_argument("--checkpoint", type=Path, help="Save and reuse model responses in a local SQLite file")
+    parser.add_argument("--requests-per-minute", type=int, help="Space out provider requests, including retries")
     parser.add_argument("--validate-only", action="store_true", help="Validate local snapshots and labels")
     parser.add_argument("--schema", action="store_true", help="Print JSON Schema for a dataset array")
     args = parser.parse_args(argv)
@@ -79,8 +84,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("dataset is required unless --schema is used")
     if (args.reports and args.write_reports) or (args.validate_only and (args.reports or args.write_reports)):
         parser.error("choose offline scoring, validation, or a model run")
-    if args.batched and (args.reports or args.validate_only):
-        parser.error("--batched requires a model run")
+    if (args.batched or args.checkpoint or args.requests_per_minute is not None) and (args.reports or args.validate_only):
+        parser.error("batching, checkpoints and pacing require a model run")
+    if args.requests_per_minute is not None and args.requests_per_minute < 1:
+        parser.error("--requests-per-minute must be positive")
+    if args.checkpoint and any(
+        args.checkpoint.resolve() == path.resolve() for path in (args.dataset, args.write_reports) if path
+    ):
+        parser.error("the checkpoint must be separate from the dataset and report")
     configure_logging()
     try:
         cases = load_cases(args.dataset)
@@ -92,8 +103,15 @@ def main(argv: list[str] | None = None) -> int:
             reports = REPORTS.validate_json(args.reports.read_bytes())
         else:
             settings = Settings.from_env()
-            with model_client(settings) as client:
-                reviewer = Reviewer(OpenAIModel(client, settings), settings, batched=args.batched)
+            with ExitStack() as stack:
+                client = stack.enter_context(model_client(settings))
+                if args.requests_per_minute:
+                    client.event_hooks["request"].append(RequestPacer(args.requests_per_minute))
+                model = OpenAIModel(client, settings)
+                if args.checkpoint:
+                    database = stack.enter_context(closing(sqlite3.connect(args.checkpoint)))
+                    model = CheckpointModel(model, database, settings)
+                reviewer = Reviewer(model, settings, batched=args.batched)
                 reports = {}
                 for index, (key, value) in enumerate(snapshots.items(), start=1):
                     print(f"Reviewing case {index}/{len(snapshots)} ({key})", file=sys.stderr, flush=True)
@@ -104,7 +122,10 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("Evaluation interrupted. Any saved cases are in the report file.", file=sys.stderr)
         return 130
-    except (OSError, ValueError, PatchError, httpx.InvalidURL) as error:
+    except BenchmarkPaused as error:
+        print(f"Evaluation paused ({error}). Rerun with the same checkpoint to continue.", file=sys.stderr)
+        return 2
+    except (OSError, sqlite3.Error, ValueError, PatchError, httpx.InvalidURL) as error:
         print(f"Evaluation error: {str(error).splitlines()[0]}", file=sys.stderr)
         return 1
     emit_json(metrics.model_dump_json(indent=2))

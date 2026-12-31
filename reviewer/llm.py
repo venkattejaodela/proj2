@@ -103,8 +103,11 @@ class OpenAIModel:
         if self.settings.llm_reasoning_effort is not None:
             body["reasoning_effort"] = self.settings.llm_reasoning_effort
         feedback = ""
+        problem = "invalid response"
         for _ in range(self.settings.llm_validation_attempts):
-            body["messages"] = messages + ([{"role": "system", "content": feedback}] if feedback else [])
+            body["messages"] = [
+                {"role": "system", "content": f"{messages[0]['content']}\n{feedback}"}, messages[1],
+            ] if feedback else messages
             response = retry_http(lambda: self._request(body, meter), self.settings.http_attempts)
             try:
                 payload = response.json()
@@ -113,6 +116,10 @@ class OpenAIModel:
                 message = choice["message"]
                 if message.get("refusal"):
                     raise ModelError("Provider declined the review request")
+                if choice.get("finish_reason") == "length":
+                    problem = "output limit reached"
+                    feedback = "The response exceeded its output limit. Keep findings and summaries concise."
+                    continue
                 if choice.get("finish_reason") != "stop":
                     raise ValueError("Completion was interrupted or exceeded its output limit")
                 result = schema.model_validate_json(message["content"])
@@ -120,18 +127,20 @@ class OpenAIModel:
                     validate(result)
                 return result
             except ValidationError as error:
+                problem = "schema validation failed"
                 details = ", ".join(
                     f"{'.'.join(map(str, item['loc']))[:60]} ({item['type']})"
                     for item in error.errors(include_input=False, include_context=False)[:4]
                 )
                 feedback = f"Previous output violated the schema at {details}. Return fresh valid JSON."
             except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                problem = "invalid completion or chunk reference"
                 feedback = (
                     "Previous output was incomplete or inconsistent with the input. "
                     "Return fresh valid JSON using only valid anchors, categories and IDs. "
                     "Use concise fields and omit speculative findings."
                 )
-        raise ModelError("Model output did not validate after corrective retries")
+        raise ModelError(f"Model output did not validate after corrective retries ({problem})")
 
     def _request(self, body: dict, meter: Meter) -> httpx.Response:
         meter.requests += 1
