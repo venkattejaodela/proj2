@@ -5,7 +5,7 @@ import httpx
 from reviewer.cli import model_client
 from reviewer.config import Settings
 from reviewer.graph import Reviewer
-from reviewer.llm import Meter, OpenAIModel
+from reviewer.llm import InvalidCandidates, Meter, OpenAIModel
 from reviewer.models import ChangeSet, ChangeSummary, FilePatch, Findings
 
 FINDING = {
@@ -69,6 +69,23 @@ def test_length_retry_expands_gemini_output_budget_and_reduces_thinking():
     assert calls[0]["reasoning_effort"] == "low"
     assert calls[1]["reasoning_effort"] == "minimal"
     assert calls[1]["max_completion_tokens"] > calls[0]["max_completion_tokens"]
+
+
+def test_rejected_candidate_does_not_discard_valid_findings():
+    def handler(request):
+        return reply({"findings": [FINDING, dict(FINDING, line_number=99)]})
+
+    def validate(result):
+        result.findings = [finding for finding in result.findings if finding.line_number == 4]
+        raise InvalidCandidates()
+
+    meter = Meter()
+    with httpx.Client(base_url="https://provider.test", transport=httpx.MockTransport(handler)) as client:
+        result = OpenAIModel(client, Settings(llm_validation_attempts=2)).call(
+            "Review", {}, Findings, meter, validate,
+        )
+    assert meter.requests == 2
+    assert [finding.line_number for finding in result.findings] == [4]
 
 
 def test_graph_continues_after_failed_stage_and_rejects_bad_anchors():

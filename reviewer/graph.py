@@ -14,7 +14,7 @@ from . import prompts
 from .config import Settings
 from .context import ReviewContext
 from .diff import PatchError, chunk_file, size
-from .llm import Meter, ModelError, ReviewModel, request_fits
+from .llm import InvalidCandidates, Meter, ModelError, ReviewModel, request_fits
 from .models import (
     Candidate, ChangeSet, ChangeSummary, Critique, DiffChunk, Failure,
     Findings, ReviewComment, ReviewReport, Severity, StrictModel,
@@ -246,12 +246,15 @@ class Reviewer:
             })
             successes = state.get("successful_passes", 0)
             chunks = state["chunks"]
-            def validate_findings(result: Findings, chunk: DiffChunk) -> None:
-                for finding in result.findings:
-                    if finding.category not in allowed or not chunk.has_anchor(
-                        finding.line_side, finding.line_number
-                    ):
-                        raise ValueError("Finding category or anchor is outside the requested scope")
+
+            def filter_findings(result: Findings, chunk: DiffChunk) -> bool:
+                valid = [
+                    finding for finding in result.findings
+                    if finding.category in allowed and chunk.has_anchor(finding.line_side, finding.line_number)
+                ]
+                removed = len(valid) != len(result.findings)
+                result.findings = valid
+                return removed
 
             def review_inputs() -> Iterator[dict]:
                 for index, chunk in enumerate(chunks):
@@ -280,14 +283,19 @@ class Reviewer:
 
                 def validate_batch(result: BatchFindings) -> None:
                     validate_batch_ids(result.results, batch)
-                    for entry in result.results:
-                        validate_findings(entry, batch_chunks[entry.chunk_id])
+                    removed = [filter_findings(entry, batch_chunks[entry.chunk_id]) for entry in result.results]
+                    if any(removed):
+                        raise InvalidCandidates()
 
                 if len(batch) == 1:
                     chunk = chunks[start]
+
+                    def validate_single(result: Findings) -> None:
+                        if filter_findings(result, chunk):
+                            raise InvalidCandidates()
+
                     result = self.model.call(
-                        instruction, batch[0], Findings, state["meter"],
-                        lambda result: validate_findings(result, chunk),
+                        instruction, batch[0], Findings, state["meter"], validate_single,
                     )
                     return {chunk.chunk_id: result.findings}
                 response = self.model.call(

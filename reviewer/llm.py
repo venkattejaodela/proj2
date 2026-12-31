@@ -27,6 +27,10 @@ class ModelError(RuntimeError):
     pass
 
 
+class InvalidCandidates(ValueError):
+    """The remaining candidates have valid categories and changed-line anchors."""
+
+
 @dataclass
 class Meter:
     requests: int = 0
@@ -104,6 +108,7 @@ class OpenAIModel:
             body["reasoning_effort"] = self.settings.llm_reasoning_effort
         feedback = ""
         problem = "invalid response"
+        validated_subset: T | None = None
         for _ in range(self.settings.llm_validation_attempts):
             body["messages"] = [
                 {"role": "system", "content": f"{messages[0]['content']}\n{feedback}"}, messages[1],
@@ -135,7 +140,9 @@ class OpenAIModel:
                 if validate is not None:
                     try:
                         validate(result)
-                    except ValueError:
+                    except ValueError as error:
+                        if isinstance(error, InvalidCandidates):
+                            validated_subset = result
                         problem = "response had an invalid category, anchor, or ID"
                         feedback = (
                             "Previous output was incomplete or inconsistent with the input. "
@@ -159,6 +166,8 @@ class OpenAIModel:
                     "Return fresh valid JSON using only valid anchors, categories and IDs. "
                     "Use concise fields and omit speculative findings."
                 )
+        if validated_subset is not None:
+            return validated_subset
         raise ModelError(f"{schema.__name__} output did not validate after corrective retries ({problem})")
 
     def _request(self, body: dict, meter: Meter) -> httpx.Response:
