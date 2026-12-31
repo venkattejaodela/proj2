@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("dataset", type=Path, nargs="?")
     parser.add_argument("--reports", type=Path, help="Score saved reports without model or GitHub access")
     parser.add_argument("--write-reports", type=Path, help="Save full reports from a model run")
+    parser.add_argument("--batched", action="store_true", help="Group benchmark chunks to reduce model calls")
     parser.add_argument("--validate-only", action="store_true", help="Validate local snapshots and labels")
     parser.add_argument("--schema", action="store_true", help="Print JSON Schema for a dataset array")
     args = parser.parse_args(argv)
@@ -78,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("dataset is required unless --schema is used")
     if (args.reports and args.write_reports) or (args.validate_only and (args.reports or args.write_reports)):
         parser.error("choose offline scoring, validation, or a model run")
+    if args.batched and (args.reports or args.validate_only):
+        parser.error("--batched requires a model run")
     configure_logging()
     try:
         cases = load_cases(args.dataset)
@@ -90,13 +93,17 @@ def main(argv: list[str] | None = None) -> int:
         else:
             settings = Settings.from_env()
             with model_client(settings) as client:
-                reviewer = Reviewer(OpenAIModel(client, settings), settings)
+                reviewer = Reviewer(OpenAIModel(client, settings), settings, batched=args.batched)
                 reports = {}
-                for key, value in snapshots.items():
+                for index, (key, value) in enumerate(snapshots.items(), start=1):
+                    print(f"Reviewing case {index}/{len(snapshots)} ({key})", file=sys.stderr, flush=True)
                     reports[key] = reviewer.review(value)
                     if args.write_reports:
                         save_reports(args.write_reports, reports)
         metrics = score(cases, reports)
+    except KeyboardInterrupt:
+        print("Evaluation interrupted. Any saved cases are in the report file.", file=sys.stderr)
+        return 130
     except (OSError, ValueError, PatchError, httpx.InvalidURL) as error:
         print(f"Evaluation error: {str(error).splitlines()[0]}", file=sys.stderr)
         return 1

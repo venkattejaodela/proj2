@@ -70,6 +70,11 @@ def provider_schema(schema: type[BaseModel]) -> dict:
     return result
 
 
+def request_fits(settings: Settings, instruction: str, data: dict, schema: type[BaseModel]) -> bool:
+    weight = len(f"{GUARD}\n{instruction}".encode("utf-8")) + size(data) + size(provider_schema(schema))
+    return weight + REQUEST_RESERVE + settings.llm_output_tokens <= settings.llm_context_tokens
+
+
 class OpenAIModel:
     def __init__(self, client: httpx.Client, settings: Settings):
         self.client = client
@@ -84,8 +89,7 @@ class OpenAIModel:
             {"role": "user", "content": json_text(data)},
         ]
         shape = provider_schema(schema)
-        weight = sum(len(message["content"].encode("utf-8")) for message in messages) + size(shape)
-        if weight + REQUEST_RESERVE + self.settings.llm_output_tokens > self.settings.llm_context_tokens:
+        if not request_fits(self.settings, instruction, data, schema):
             raise ModelError("Request exceeds the configured context budget")
         body = {
             "model": self.settings.llm_model,

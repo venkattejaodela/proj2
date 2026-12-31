@@ -3,7 +3,8 @@
 import logging
 import re
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
+from itertools import islice
 from typing import TypedDict
 
 import httpx
@@ -12,10 +13,10 @@ from langgraph.graph import END, START, StateGraph
 from . import prompts
 from .config import Settings
 from .diff import PatchError, chunk_file, size
-from .llm import Meter, ModelError, ReviewModel
+from .llm import Meter, ModelError, ReviewModel, request_fits
 from .models import (
     Candidate, ChangeSet, ChangeSummary, Critique, DiffChunk, Failure,
-    Findings, ReviewComment, ReviewReport, Severity,
+    Findings, ReviewComment, ReviewReport, Severity, StrictModel,
 )
 from .retry import safe_error
 
@@ -23,6 +24,28 @@ LOG = logging.getLogger(__name__)
 MODEL_FAILURES = (httpx.HTTPError, ModelError)
 SEVERITY_ORDER = {value: index for index, value in enumerate(Severity)}
 TEST_PATH = re.compile(r"(^|/)(tests?|specs?)(/|_)|[_.](test|spec)\.", re.IGNORECASE)
+
+
+class ChunkSummary(ChangeSummary):
+    chunk_id: str
+
+
+class BatchSummaries(StrictModel):
+    results: list[ChunkSummary]
+
+
+class ChunkFindings(Findings):
+    chunk_id: str
+
+
+class BatchFindings(StrictModel):
+    results: list[ChunkFindings]
+
+
+def validate_batch_ids(results: list, items: list[dict]) -> None:
+    ids = [result.chunk_id for result in results]
+    if len(ids) != len(items) or set(ids) != {item["chunk"]["chunk_id"] for item in items}:
+        raise ValueError("Return exactly one result per input chunk ID")
 
 
 class State(TypedDict, total=False):
@@ -62,9 +85,10 @@ def fingerprint(text: str) -> tuple[str, ...]:
 
 
 class Reviewer:
-    def __init__(self, model: ReviewModel, settings: Settings):
+    def __init__(self, model: ReviewModel, settings: Settings, *, batched: bool = False):
         self.model = model
         self.settings = settings
+        self.batched = batched
         self.chunk_budget = min(6000, settings.llm_context_tokens - settings.llm_output_tokens - 7000)
         graph = StateGraph(State)
         graph.add_node("ingest", self._ingest)
@@ -107,19 +131,31 @@ class Reviewer:
         test_context = []
         test_size = 0
         observations = []
-        for chunk in state["chunks"]:
+        chunks = state["chunks"]
+        instruction = prompts.SUMMARY + " Return one summary per chunk with its chunk_id."
+        items = ({"chunk": chunk.model_dump()} for chunk in chunks)
+        for start, batch in self._batches(items, instruction, BatchSummaries):
             try:
-                summary = self.model.call(
-                    prompts.SUMMARY, {"chunk": chunk.model_dump()}, ChangeSummary, state["meter"],
-                )
-                summaries[chunk.chunk_id] = summary
+                if len(batch) == 1:
+                    summaries[chunks[start].chunk_id] = self.model.call(
+                        prompts.SUMMARY, batch[0], ChangeSummary, state["meter"],
+                    )
+                else:
+                    result = self.model.call(
+                        instruction, {"items": batch}, BatchSummaries, state["meter"],
+                        lambda result: validate_batch_ids(result.results, batch),
+                    )
+                    summaries.update({entry.chunk_id: entry for entry in result.results})
+            except MODEL_FAILURES as error:
+                for chunk in chunks[start:start + len(batch)]:
+                    self._record_model(failures, "understand", chunk, error)
+        for chunk in chunks:
+            summary = summaries.get(chunk.chunk_id)
+            if summary:
                 observations.append({
                     "path": clip(chunk.file_path, 110),
                     "intent": clip(summary.intent, 170), "scope": clip(summary.scope, 170),
                 })
-            except MODEL_FAILURES as error:
-                self._record_model(failures, "understand", chunk, error)
-                summary = None
             if TEST_PATH.search(chunk.file_path) and summary:
                 entry = {"path": clip(chunk.file_path, 150), "scope": clip(summary.scope, 200)}
                 weight = size(entry) + 1
@@ -147,9 +183,33 @@ class Reviewer:
             observations = reduced
         return latest if observations else None
 
+    def _batches(
+        self, items: Iterable[dict], instruction: str, schema: type[StrictModel],
+    ) -> Iterator[tuple[int, list[dict]]]:
+        limit = 4 if self.batched else 1
+        remaining = iter(items)
+        pending: list[dict] = []
+        start = 0
+        while True:
+            pending.extend(islice(remaining, limit - len(pending)))
+            if not pending:
+                return
+            count = len(pending)
+            while count > 1 and not request_fits(
+                self.settings, instruction, {"items": pending[:count]}, schema
+            ):
+                count -= 1
+            yield start, pending[:count]
+            pending = pending[count:]
+            start += count
+
     def _pass_node(self, stage: str) -> Callable[[State], dict]:
         allowed, focus = prompts.PASSES[stage]
         instruction = f"{prompts.REVIEW} {focus} Allowed categories: {', '.join(allowed)}."
+        batch_instruction = instruction + (
+            " Return one result per input chunk with its chunk_id, including empty findings lists. "
+            "Use other chunks for context, but anchor each finding in its own result chunk."
+        )
 
         def run(state: State) -> dict:
             failures = list(state["failures"])
@@ -158,43 +218,67 @@ class Reviewer:
             })
             successes = state.get("successful_passes", 0)
             chunks = state["chunks"]
-            for index, chunk in enumerate(chunks):
-                def validate(result: Findings) -> None:
-                    for finding in result.findings:
-                        if finding.category not in allowed or not chunk.has_anchor(
-                            finding.line_side, finding.line_number
-                        ):
-                            raise ValueError("Finding category or anchor is outside the requested scope")
+            def validate_findings(result: Findings, chunk: DiffChunk) -> None:
+                for finding in result.findings:
+                    if finding.category not in allowed or not chunk.has_anchor(
+                        finding.line_side, finding.line_number
+                    ):
+                        raise ValueError("Finding category or anchor is outside the requested scope")
 
-                context = []
-                for neighbor in chunks[max(0, index - 1):index + 2]:
-                    summary = state["summaries"].get(neighbor.chunk_id)
-                    if neighbor.file_path == chunk.file_path and summary:
-                        context.append({
-                            "chunk_id": neighbor.chunk_id, "intent": clip(summary.intent, 150),
-                            "scope": clip(summary.scope, 150),
-                        })
-                data = {"chunk": chunk.model_dump(), "local_change_context": context}
-                overall = state["overall_summary"]
-                if overall:
-                    data["overall_change_context"] = {
-                        "intent": clip(overall.intent, 160), "scope": clip(overall.scope, 160),
-                    }
-                if stage == "tests":
-                    data["sample_of_changed_test_summaries"] = state["changed_test_context"]
+            def review_inputs() -> Iterator[dict]:
+                for index, chunk in enumerate(chunks):
+                    context = []
+                    for neighbor in chunks[max(0, index - 1):index + 2]:
+                        summary = state["summaries"].get(neighbor.chunk_id)
+                        if neighbor.file_path == chunk.file_path and summary:
+                            context.append({
+                                "chunk_id": neighbor.chunk_id, "intent": clip(summary.intent, 150),
+                                "scope": clip(summary.scope, 150),
+                            })
+                    data = {"chunk": chunk.model_dump(), "local_change_context": context}
+                    overall = state["overall_summary"]
+                    if overall:
+                        data["overall_change_context"] = {
+                            "intent": clip(overall.intent, 160), "scope": clip(overall.scope, 160),
+                        }
+                    if stage == "tests":
+                        data["sample_of_changed_test_summaries"] = state["changed_test_context"]
+                    yield data
+
+            for start, batch in self._batches(review_inputs(), batch_instruction, BatchFindings):
+                batch_chunks = {chunk.chunk_id: chunk for chunk in chunks[start:start + len(batch)]}
+
+                def validate_batch(result: BatchFindings) -> None:
+                    validate_batch_ids(result.results, batch)
+                    for entry in result.results:
+                        validate_findings(entry, batch_chunks[entry.chunk_id])
+
                 try:
-                    result = self.model.call(instruction, data, Findings, state["meter"], validate)
-                    candidates[chunk.chunk_id].extend(result.findings)
-                    successes += 1
+                    if len(batch) == 1:
+                        chunk = chunks[start]
+                        result = self.model.call(
+                            instruction, batch[0], Findings, state["meter"],
+                            lambda result: validate_findings(result, chunk),
+                        )
+                        candidates[chunk.chunk_id].extend(result.findings)
+                    else:
+                        response = self.model.call(
+                            batch_instruction, {"items": batch}, BatchFindings, state["meter"], validate_batch,
+                        )
+                        for entry in response.results:
+                            candidates[entry.chunk_id].extend(entry.findings)
+                    successes += len(batch)
                 except MODEL_FAILURES as error:
-                    self._record_model(failures, stage, chunk, error)
+                    for chunk in batch_chunks.values():
+                        self._record_model(failures, stage, chunk, error)
             return {"candidates": dict(candidates), "successful_passes": successes, "failures": failures}
         return run
 
     def _critic(self, state: State) -> dict:
         comments = []
         failures = list(state["failures"])
-        for chunk in state["chunks"]:
+        chunks = state["chunks"]
+        for position, chunk in enumerate(chunks):
             unique = {}
             for candidate in state["candidates"].get(chunk.chunk_id, []):
                 if candidate.confidence == "low":
@@ -222,12 +306,22 @@ class Reviewer:
                         raise ValueError("Critic returned duplicate or unknown IDs")
 
                 try:
+                    instruction = prompts.CRITIC + " Drop duplicates of the already accepted claims."
+                    data = {"chunk": chunk.model_dump(), "candidates": items,
+                            "already_accepted": approved_context[-3:],
+                            "sample_of_changed_test_summaries": state["changed_test_context"]}
+                    if self.batched:
+                        instruction += " Check nearby hunks for replacements before flagging removed lines."
+                        nearby = []
+                        for neighbor in chunks[max(0, position - 1):position + 2]:
+                            if neighbor is not chunk and neighbor.file_path == chunk.file_path:
+                                trial = nearby + [neighbor.model_dump()]
+                                if request_fits(self.settings, instruction, {**data, "nearby": trial}, Critique):
+                                    nearby = trial
+                        if nearby:
+                            data["nearby"] = nearby
                     result = self.model.call(
-                        prompts.CRITIC + " Drop duplicates of the already accepted claims.",
-                        {"chunk": chunk.model_dump(), "candidates": items,
-                         "already_accepted": approved_context[-3:],
-                         "sample_of_changed_test_summaries": state["changed_test_context"]},
-                        Critique, state["meter"], validate,
+                        instruction, data, Critique, state["meter"], validate,
                     )
                 except MODEL_FAILURES as error:
                     self._record_model(failures, "critic", chunk, error)

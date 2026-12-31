@@ -1,7 +1,13 @@
+import json
 from pathlib import Path
+
+import httpx
 
 from evals.run import REPORTS, load_cases, load_snapshot, main
 from evals.scoring import score
+from reviewer.config import Settings
+from reviewer.graph import Reviewer
+from reviewer.llm import OpenAIModel
 from reviewer.models import Category, ReviewComment, ReviewReport, Severity, Usage
 
 DATASET = Path(__file__).resolve().parents[1] / "evals" / "sample.json"
@@ -57,3 +63,37 @@ def test_incomplete_clean_report_does_not_count_as_a_clean_success():
     assert metrics.resolved_clean_cases == 0
     assert metrics.false_alarm_rate is None
     assert metrics.failed_reviews == 1
+
+
+def test_batched_review_covers_the_same_chunks_with_fewer_requests():
+    summary = {"intent": "Change fixture handling.", "scope": "Fixture lifecycle."}
+
+    def respond(request):
+        body = json.loads(request.content)
+        name = body["response_format"]["json_schema"]["name"]
+        data = json.loads(body["messages"][1]["content"])
+        response = {"findings": []} if name == "Findings" else summary
+        if name in {"BatchSummaries", "BatchFindings"}:
+            entry = summary if name == "BatchSummaries" else {"findings": []}
+            response = {
+                "results": [{"chunk_id": item["chunk"]["chunk_id"], **entry} for item in data["items"]]
+            }
+        return httpx.Response(200, json={
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(response)}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        })
+
+    settings = Settings()
+    cases = load_cases(DATASET)
+    snapshots = [load_snapshot(DATASET.parent, case) for case in cases]
+    with httpx.Client(base_url="https://provider.test", transport=httpx.MockTransport(respond)) as client:
+        model = OpenAIModel(client, settings)
+        original = [Reviewer(model, settings).review(snapshot) for snapshot in snapshots]
+        batched = [Reviewer(model, settings, batched=True).review(snapshot) for snapshot in snapshots]
+    for before, after in zip(original, batched, strict=True):
+        assert after.status == before.status == "complete"
+        assert after.chunks_total == before.chunks_total
+        assert after.usage.requests < before.usage.requests
+    assert sum(report.usage.requests for report in batched) < 0.5 * sum(
+        report.usage.requests for report in original
+    )
