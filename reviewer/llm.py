@@ -119,12 +119,31 @@ class OpenAIModel:
                 if choice.get("finish_reason") == "length":
                     problem = "output limit reached"
                     feedback = "The response exceeded its output limit. Keep findings and summaries concise."
+                    prompt_weight = sum(len(message["content"].encode("utf-8")) for message in messages)
+                    remaining = self.settings.llm_context_tokens - prompt_weight - size(shape) - REQUEST_RESERVE
+                    body["max_completion_tokens"] = min(8000, remaining, 2 * body["max_completion_tokens"])
+                    if (self.client.base_url.host == "generativelanguage.googleapis.com"
+                            and self.settings.llm_model == "gemini-3.1-flash-lite"):
+                        body["reasoning_effort"] = "minimal"
                     continue
                 if choice.get("finish_reason") != "stop":
-                    raise ValueError("Completion was interrupted or exceeded its output limit")
+                    reason = choice.get("finish_reason")
+                    problem = "provider filtered the completion" if reason == "content_filter" else "completion did not finish"
+                    feedback = "The previous completion was unusable. Return a concise JSON object."
+                    continue
                 result = schema.model_validate_json(message["content"])
                 if validate is not None:
-                    validate(result)
+                    try:
+                        validate(result)
+                    except ValueError:
+                        problem = "response had an invalid category, anchor, or ID"
+                        feedback = (
+                            "Previous output was incomplete or inconsistent with the input. "
+                            "For line anchors, copy an explicit changed-line number and its side from the "
+                            "result's own chunk. Use only the requested categories and IDs. Drop candidates "
+                            "whose category or changed-line anchor does not fit the requested scope."
+                        )
+                        continue
                 return result
             except ValidationError as error:
                 problem = "schema validation failed"
@@ -134,13 +153,13 @@ class OpenAIModel:
                 )
                 feedback = f"Previous output violated the schema at {details}. Return fresh valid JSON."
             except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-                problem = "invalid completion or chunk reference"
+                problem = "completion response was missing usable content"
                 feedback = (
                     "Previous output was incomplete or inconsistent with the input. "
                     "Return fresh valid JSON using only valid anchors, categories and IDs. "
                     "Use concise fields and omit speculative findings."
                 )
-        raise ModelError(f"Model output did not validate after corrective retries ({problem})")
+        raise ModelError(f"{schema.__name__} output did not validate after corrective retries ({problem})")
 
     def _request(self, body: dict, meter: Meter) -> httpx.Response:
         meter.requests += 1

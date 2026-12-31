@@ -50,6 +50,27 @@ def test_transient_and_malformed_retries_are_metered(monkeypatch):
     assert (meter.requests, meter.input_tokens, meter.output_tokens, meter.unmetered) == (3, 200, 20, 1)
 
 
+def test_length_retry_expands_gemini_output_budget_and_reduces_thinking():
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            return reply({}, finish_reason="length")
+        return reply({"findings": []})
+
+    settings = Settings(llm_model="gemini-3.1-flash-lite", llm_reasoning_effort="low")
+    with httpx.Client(
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        result = OpenAIModel(client, settings).call("test", {}, Findings, Meter())
+    assert result.findings == []
+    assert calls[0]["reasoning_effort"] == "low"
+    assert calls[1]["reasoning_effort"] == "minimal"
+    assert calls[1]["max_completion_tokens"] > calls[0]["max_completion_tokens"]
+
+
 def test_graph_continues_after_failed_stage_and_rejects_bad_anchors():
     calls = []
 
