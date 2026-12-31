@@ -131,7 +131,10 @@ Datasets can be a JSON array or JSONL with one case per line. Each case names a 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Scripted scorer test | 2 | 1 | 50% | 1 | 1 | 100% |
 | Gemini 3.1 Flash-Lite, low effort, partial | 2 | 0 | 0% | 1 | 2 | 100% |
+| Gemini 3.1 Flash-Lite, low effort, batched, partial | 2 | 0 | 0% | 1 | 1 | 100% |
 
 The bundled live run used Gemini 3.1 Flash-Lite with low reasoning through Google AI Studio. All three cases completed as `partial` reviews because the free endpoint returned transient 503 responses, rate limits, read timeouts, and a small number of malformed outputs. The run made 121 requests, received 126,423 input tokens and 6,605 output tokens, and had 18 responses without provider usage metadata. Cost is therefore not estimated. The measured 0% bug catch rate and 100% false alarm rate describe this quota-constrained partial run, not a stable quality baseline. The full reports are stored in `evals/gemini-reports.json`.
 
-The scripted row checks the scoring arithmetic with deliberately supplied reports. Live model quality remains unmeasured because this workspace had no configured model credentials or local endpoint. Three cached commit diffs passed offline validation, and the paired fix was also fetched through the live PR ingestion path.
+The batched run used `--batched`, a 45-second HTTP timeout, up to three HTTP attempts, and up to two structured-output attempts. The benchmark recorded 59 requests, 132,115 reported input tokens, 6,256 reported output tokens, and 10 attempts without usage metadata. The separate structured-output probe is excluded. The two live runs used different retry settings. Across these observations the batched run used about 51% fewer requests and about 5% more reported input tokens. [Batched report](evals/gemini-batched-reports.json).
+
+The batched run recorded zero complete and three partial reviews after HTTP 429 and 503 errors and responses that failed validation. The clean control received one warning, so the case-level false alarm rate remains 100%. These observations are provisional until a run completes all three reviews. The scripted row verifies the scorer with deliberately supplied reports.

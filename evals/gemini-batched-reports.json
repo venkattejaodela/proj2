@@ -1,0 +1,211 @@
+{
+  "pytest-xunit-staticmethod": {
+    "target": "pytest-dev/pytest@c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "revision": "c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "status": "partial",
+    "chunks_total": 10,
+    "files_with_chunks": 2,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 855,
+        "line_side": "RIGHT",
+        "category": "missing_test",
+        "severity": "medium",
+        "issue_summary": "The xunit_setup_method_fixture implementation now depends on `request.instance`. If the test is not part of a class instance (e.g., free function or class-less context), `request.instance` might be None or missing, potentially leading to AttributeError.",
+        "suggested_fix": "Add a test case covering scenarios where `setup_method`/`teardown_method` might be triggered in a context where `request.instance` is None, or ensure validation logic exists before `getattr(instance, ...)` is called."
+      },
+      {
+        "file_path": "src/_pytest/unittest.py",
+        "line_number": 159,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "The generated fixture name using `cls.__qualname__` may be non-unique if multiple test classes share the same name in different modules or packages.",
+        "suggested_fix": "Include the module path or unique identifier in the fixture name, for example: f\"_unittest_setup_method_fixture_{cls.__module__}_{cls.__qualname__}\"."
+      }
+    ],
+    "failures": [
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "1:0"
+      },
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "1:1"
+      },
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "1:2"
+      },
+      {
+        "stage": "tests",
+        "detail": "HTTP 429",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "0:0"
+      },
+      {
+        "stage": "tests",
+        "detail": "HTTP 429",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "0:1"
+      },
+      {
+        "stage": "tests",
+        "detail": "HTTP 429",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "0:2"
+      },
+      {
+        "stage": "tests",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "1:0"
+      },
+      {
+        "stage": "tests",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "1:1"
+      },
+      {
+        "stage": "tests",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "1:2"
+      }
+    ],
+    "usage": {
+      "requests": 28,
+      "responses_without_usage": 6,
+      "input_tokens": 72739,
+      "output_tokens": 3243,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention": {
+    "target": "pytest-dev/pytest@0dc036035107b213c9b73bf965cbd7356111b85a",
+    "revision": "0dc036035107b213c9b73bf965cbd7356111b85a",
+    "status": "partial",
+    "chunks_total": 10,
+    "files_with_chunks": 6,
+    "skipped_files": [],
+    "findings": [],
+    "failures": [
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "changelog/12065.bugfix.rst",
+        "chunk_id": "0:0"
+      },
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/fixtures.py",
+        "chunk_id": "1:0"
+      },
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "2:0"
+      },
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "2:1"
+      },
+      {
+        "stage": "correctness",
+        "detail": "HTTP 503",
+        "file_path": "src/_pytest/python.py",
+        "chunk_id": "2:2"
+      },
+      {
+        "stage": "correctness",
+        "detail": "HTTP 503",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "3:0"
+      },
+      {
+        "stage": "correctness",
+        "detail": "HTTP 503",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "3:1"
+      },
+      {
+        "stage": "correctness",
+        "detail": "HTTP 503",
+        "file_path": "testing/python/fixtures.py",
+        "chunk_id": "4:0"
+      }
+    ],
+    "usage": {
+      "requests": 20,
+      "responses_without_usage": 4,
+      "input_tokens": 37628,
+      "output_tokens": 1921,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention-fix": {
+    "target": "pytest-dev/pytest@f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "revision": "f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "status": "partial",
+    "chunks_total": 5,
+    "files_with_chunks": 3,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "testing/test_unittest.py",
+        "line_number": 221,
+        "line_side": "RIGHT",
+        "category": "missing_test",
+        "severity": "medium",
+        "issue_summary": "The test removed an explicit cleanup assertion, changing the validation from verifying internal state (object cleanup) to merely checking test suite execution success.",
+        "suggested_fix": "Retain the original assertion `assert not hasattr(obj, \"an_expensive_obj\")` alongside the new `runpytest` assertion to ensure that the logic being tested (object cleanup) is still functionally verified."
+      }
+    ],
+    "failures": [
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "changelog/12367.bugfix.rst",
+        "chunk_id": "0:0"
+      },
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "src/_pytest/unittest.py",
+        "chunk_id": "1:0"
+      },
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "testing/test_unittest.py",
+        "chunk_id": "2:0"
+      },
+      {
+        "stage": "correctness",
+        "detail": "Model output did not validate after corrective retries",
+        "file_path": "testing/test_unittest.py",
+        "chunk_id": "2:1"
+      }
+    ],
+    "usage": {
+      "requests": 11,
+      "responses_without_usage": 0,
+      "input_tokens": 21748,
+      "output_tokens": 1092,
+      "estimated_cost_usd": null
+    }
+  }
+}
