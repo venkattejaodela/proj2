@@ -74,6 +74,7 @@ class ChangeSet(StrictModel):
     files: list[FilePatch]
     failures: list[Failure] = Field(default_factory=list)
     skipped_files: list[str] = Field(default_factory=list)
+    source_context: dict[str, str] = Field(default_factory=dict)
 
 
 class ChangeSummary(StrictModel):

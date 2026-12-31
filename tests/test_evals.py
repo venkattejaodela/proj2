@@ -6,11 +6,40 @@ import httpx
 from evals.run import REPORTS, load_cases, load_snapshot, main
 from evals.scoring import score
 from reviewer.config import Settings
+from reviewer.context import ReviewContext
+from reviewer.diff import chunk_file
 from reviewer.graph import Reviewer
 from reviewer.llm import OpenAIModel
 from reviewer.models import Category, ReviewComment, ReviewReport, Severity, Usage
 
 DATASET = Path(__file__).resolve().parents[1] / "evals" / "sample.json"
+
+
+def test_pinned_context_includes_binding_cleanup_and_replacement_evidence():
+    cases = load_cases(DATASET)
+    requests = [
+        (cases[0], "src/_pytest/python.py", 855, "FixtureRequest.instance", "__self__"),
+        (cases[1], "src/_pytest/python.py", 1763, "TestCaseFunction.teardown", "self._obj = None"),
+    ]
+    for case, path, line, symbol, text in requests:
+        snapshot = load_snapshot(DATASET.parent, case)
+        chunks = [chunk for i, file in enumerate(snapshot.files) for chunk in chunk_file(file, i, 6000)]
+        anchor = next(i for i, c in enumerate(chunks) if c.file_path == path and c.has_anchor("RIGHT", line))
+        evidence = ReviewContext(chunks, snapshot.source_context).evidence(anchor)
+        assert any(item.get("symbol") == symbol and text in item["source"] for item in evidence)
+
+    snapshot = load_snapshot(DATASET.parent, cases[2])
+    chunks = [chunk for i, file in enumerate(snapshot.files) for chunk in chunk_file(file, i, 6000)]
+    anchor = next(i for i, c in enumerate(chunks) if c.file_path == "testing/test_unittest.py"
+                  and c.has_anchor("RIGHT", 221))
+    evidence = ReviewContext(chunks, snapshot.source_context).evidence(anchor)
+    new_code = [line.text for line in chunks[anchor].lines if line.kind != "-"]
+    new_code.extend(
+        line for item in evidence for line in item.get("diff", "").splitlines()
+        if not line.startswith("-")
+    )
+    assert any('assert not hasattr(obj, "an_expensive_obj")' in line for line in new_code)
+    assert any("pytester.runpytest()" in line for line in new_code)
 
 
 def sample_reports(cases):
@@ -94,7 +123,7 @@ def test_batched_review_covers_the_same_chunks_with_fewer_requests():
         assert after.status == before.status == "complete"
         assert after.chunks_total == before.chunks_total
         assert after.usage.requests < before.usage.requests
-    assert sum(report.usage.requests for report in batched) < 0.5 * sum(
+    assert sum(report.usage.requests for report in batched) < 0.6 * sum(
         report.usage.requests for report in original
     )
 

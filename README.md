@@ -51,6 +51,8 @@ code-review pytest-dev/pytest --pr 12368
 code-review pytest-dev/pytest --commit 0dc036035107b213c9b73bf965cbd7356111b85a
 ```
 
+Use `--context-file REPO_PATH` for a related Python file outside the diff. The reviewer fetches the file at the reviewed revision. The correctness pass and critic can use selected definitions, cleanup code, and nearby hunks as evidence. Comments remain anchored to changed lines.
+
 Standard output is a Pydantic-validated JSON report. Each finding includes `file_path`, `line_number`, `line_side`, `category`, `severity`, `issue_summary`, and `suggested_fix`. Lines on `RIGHT` refer to added lines in the new version. Lines on `LEFT` refer to deleted lines in the old version. For renames, `file_path` is the current GitHub diff path. The report includes the reviewed SHA, chunk and file counts, skipped file paths, stage failures, and usage.
 
 Exit codes are `0` for complete coverage of reviewable text, `2` for partial coverage, `3` when failures leave no completed analysis pass, and `64` for configuration or argument errors. Operational diagnostics go to standard error. Inspect `failures` and `skipped_files` even when `findings` is empty.
@@ -108,6 +110,8 @@ DECISIONS.md               Engineering trade-offs
 ## Benchmark
 
 The sample uses two historical pytest regression-introducing commits and one paired fix as a clean control. The labels use a changed-line range, category, and multiple symptom patterns to distinguish the known bug from an unrelated warning on the same line. The clean label is scoped to the bundled diff and is subject to re-adjudication if a reviewer finds a valid issue. See the maintainer reports and snapshot license. [Static method regression](https://github.com/pytest-dev/pytest/issues/12065), [unittest retention regression](https://github.com/pytest-dev/pytest/issues/12367).
+
+The two regression snapshots include the same three pytest implementation modules from their respective reviewed revisions. These files provide fixture binding and teardown evidence outside the changed lines. The reviewer selects excerpts from source identifiers and receives neither the ground-truth labels nor any files from a later fix commit when reviewing a bug case.
 
 ```sh
 # Check snapshot provenance fields, patch syntax and label anchors offline.

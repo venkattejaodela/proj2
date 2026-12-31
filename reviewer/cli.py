@@ -51,6 +51,10 @@ def main(argv: list[str] | None = None) -> int:
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--pr", type=int, metavar="NUMBER")
     target.add_argument("--commit", metavar="SHA_OR_REF")
+    parser.add_argument(
+        "--context-file", action="append", default=[], metavar="REPO_PATH",
+        help="Include related Python source from the same pinned revision. Repeat to add files.",
+    )
     args = parser.parse_args(argv)
     configure_logging()
     try:
@@ -60,7 +64,9 @@ def main(argv: list[str] | None = None) -> int:
             model_http = stack.enter_context(model_client(settings))
             github = GitHubClient(github_http, settings.http_attempts)
             report = Reviewer(OpenAIModel(model_http, settings), settings).review(
-                lambda: github.fetch(args.repository, pr=args.pr, commit=args.commit)
+                lambda: github.fetch(
+                    args.repository, pr=args.pr, commit=args.commit, context_paths=tuple(args.context_file),
+                )
             )
     except (ValueError, httpx.InvalidURL) as error:
         print(f"Configuration or argument error ({type(error).__name__}): "

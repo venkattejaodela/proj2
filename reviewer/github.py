@@ -66,13 +66,22 @@ class GitHubClient:
             return data.decode("utf-8")
         return retry_http(load, self.attempts)
 
-    def fetch(self, repo: str, *, pr: int | None = None, commit: str | None = None) -> ChangeSet:
+    def fetch(
+        self, repo: str, *, pr: int | None = None, commit: str | None = None,
+        context_paths: tuple[str, ...] = (),
+    ) -> ChangeSet:
         if not REPO.fullmatch(repo) or any(part in {".", ".."} for part in repo.split("/")):
             raise ValueError("Expected repository in owner/name format")
         if (pr is None) == (commit is None) or (pr is not None and pr < 1):
             raise ValueError("Choose one positive PR number or commit ref")
         if commit in {".", ".."}:
             raise ValueError("Invalid commit ref")
+        if any(
+            not path.endswith(".py") or "\\" in path
+            or any(part in {"", ".", ".."} for part in path.split("/"))
+            for path in context_paths
+        ):
+            raise ValueError("Context files must be repository-relative Python paths")
 
         root = f"/repos/{repo}"
         target = f"{repo}#{pr}" if pr is not None else f"{repo}@{commit}"
@@ -172,4 +181,10 @@ class GitHubClient:
                 ))
             except API_ERRORS as error:
                 fail(f"Text patch unavailable ({safe_error(error)})", path)
+        if head and changes.files:
+            for path in dict.fromkeys(context_paths):
+                try:
+                    changes.source_context[path] = self.blob(head_repo, head, path)
+                except API_ERRORS as error:
+                    fail(f"Requested source context unavailable ({safe_error(error)})", path)
         return changes

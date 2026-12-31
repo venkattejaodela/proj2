@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 
 from . import prompts
 from .config import Settings
+from .context import ReviewContext
 from .diff import PatchError, chunk_file, size
 from .llm import Meter, ModelError, ReviewModel, request_fits
 from .models import (
@@ -62,6 +63,7 @@ class State(TypedDict, total=False):
     successful_passes: int
     meter: Meter
     report: ReviewReport
+    context: ReviewContext
 
 
 def record(failures: list[Failure], failure: Failure) -> None:
@@ -124,7 +126,8 @@ class Reviewer:
                     stage="chunking", file_path=file.file_path,
                     detail="Invalid patch or source metadata exceeded the chunk budget",
                 ))
-        return {"changes": changes, "chunks": chunks, "failures": failures}
+        return {"changes": changes, "chunks": chunks, "failures": failures,
+                "context": ReviewContext(chunks, changes.source_context)}
 
     def _understand(self, state: State) -> dict:
         summaries = {}
@@ -232,6 +235,9 @@ class Reviewer:
             "Use other chunks for context. Anchor each finding to a changed line in its own chunk. "
             "For '+' lines use the new number and RIGHT. For '-' lines use the old number and LEFT."
         )
+        if stage in {"correctness", "tests"}:
+            instruction += " Use supporting_context for source evidence outside the anchor chunk."
+            batch_instruction += " Use supporting_context for source evidence outside the anchor chunk."
 
         def run(state: State) -> dict:
             failures = list(state["failures"])
@@ -265,6 +271,8 @@ class Reviewer:
                         }
                     if stage == "tests":
                         data["sample_of_changed_test_summaries"] = state["changed_test_context"]
+                    if stage in {"correctness", "tests"}:
+                        self._attach_context(data, state, index, instruction, Findings)
                     yield data
 
             def review_batch(start: int, batch: list[dict]) -> dict[str, list[Candidate]]:
@@ -298,6 +306,15 @@ class Reviewer:
                             self._record_model(failures, stage, chunk, error)
             return {"candidates": dict(candidates), "successful_passes": successes, "failures": failures}
         return run
+
+    def _attach_context(self, data: dict, state: State, index: int, instruction: str, schema: type[StrictModel]) -> None:
+        included = []
+        for item in state["context"].evidence(index):
+            trial = included + [item]
+            if request_fits(self.settings, instruction, {**data, "supporting_context": trial}, schema):
+                included = trial
+        if included:
+            data["supporting_context"] = included
 
     def _critic(self, state: State) -> dict:
         comments = []
@@ -335,16 +352,7 @@ class Reviewer:
                     data = {"chunk": chunk.model_dump(), "candidates": items,
                             "already_accepted": approved_context[-3:],
                             "sample_of_changed_test_summaries": state["changed_test_context"]}
-                    if self.batched:
-                        instruction += " Check nearby hunks for replacements before flagging removed lines."
-                        nearby = []
-                        for neighbor in chunks[max(0, position - 1):position + 2]:
-                            if neighbor is not chunk and neighbor.file_path == chunk.file_path:
-                                trial = nearby + [neighbor.model_dump()]
-                                if request_fits(self.settings, instruction, {**data, "nearby": trial}, Critique):
-                                    nearby = trial
-                        if nearby:
-                            data["nearby"] = nearby
+                    self._attach_context(data, state, position, instruction, Critique)
                     result = self.model.call(
                         instruction, data, Critique, state["meter"], validate,
                     )

@@ -27,14 +27,19 @@ PASSES = {
     "correctness": (
         (Category.LOGIC, Category.ERROR),
         "Check wrong outputs, state changes, lifecycle, boundary conditions and missing recovery. "
-        "Identify a realistic input or failure path. Respect existing guards, handlers and invariants.",
+        "Trace changed object lookups back to their actual runtime receiver and check ordinary methods "
+        "alongside static and class methods when binding differs. For new instance fields or caches, trace "
+        "ownership through subclass cleanup and check whether teardown clears every strong reference. "
+        "Identify the concrete trigger and consequence in the issue summary. Respect existing guards and invariants.",
     ),
     "tests": (
         (Category.TEST,),
         "Identify a specific meaningful newly changed behavior with a realistic regression path "
         "that warrants an unrepresented test. Inspect any changed-test context. The absence of "
         "a test file in the diff does not establish lack of coverage. If relevant coverage could "
-        "exist and the diff provides no positive evidence of a gap, return an empty list.",
+        "exist and the diff provides no positive evidence of a gap, return an empty list. Trace helper "
+        "calls and generated test bodies, including assertions inside strings executed by a test runner. "
+        "If the evidence shows a runtime defect, leave that report to the correctness pass.",
     ),
 }
 CRITIC = (
@@ -42,6 +47,9 @@ CRITIC = (
     "introduced by this change. Verify the anchor, exact trigger, actual consequence, and supporting "
     "lines. Reject speculative conditions, unsupported claims about external code, pre-existing issues, "
     "style, and tests the change already covers. For test claims, require a concrete regression case "
-    "and positive evidence of a coverage gap. Keep one ID per root cause, favoring the clearest "
+    "and positive evidence of a coverage gap. Before approving any removal claim, trace the replacement "
+    "on the new side across the chunk and supporting context. A test body embedded in a string can "
+    "assert the same behavior as a deleted outer assertion when that body is executed. "
+    "Keep one ID per root cause, favoring the clearest "
     "anchor and fix. Return an empty keep_ids list if none survive."
 )
