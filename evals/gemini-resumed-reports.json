@@ -1,0 +1,63 @@
+{
+  "pytest-xunit-staticmethod": {
+    "target": "pytest-dev/pytest@c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "revision": "c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "status": "complete",
+    "chunks_total": 10,
+    "files_with_chunks": 2,
+    "skipped_files": [],
+    "findings": [],
+    "failures": [],
+    "usage": {
+      "requests": 24,
+      "responses_without_usage": 3,
+      "input_tokens": 70048,
+      "output_tokens": 2718,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention": {
+    "target": "pytest-dev/pytest@0dc036035107b213c9b73bf965cbd7356111b85a",
+    "revision": "0dc036035107b213c9b73bf965cbd7356111b85a",
+    "status": "complete",
+    "chunks_total": 10,
+    "files_with_chunks": 6,
+    "skipped_files": [],
+    "findings": [],
+    "failures": [],
+    "usage": {
+      "requests": 28,
+      "responses_without_usage": 11,
+      "input_tokens": 43718,
+      "output_tokens": 1991,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention-fix": {
+    "target": "pytest-dev/pytest@f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "revision": "f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "status": "complete",
+    "chunks_total": 5,
+    "files_with_chunks": 3,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "testing/test_unittest.py",
+        "line_number": 221,
+        "line_side": "RIGHT",
+        "category": "missing_test",
+        "severity": "medium",
+        "issue_summary": "The regression test no longer validates that `an_expensive_obj` is garbage collected.",
+        "suggested_fix": "Retain the original assertion `assert not hasattr(obj, \"an_expensive_obj\")` alongside the `pytester.runpytest()` check, or verify object collection via `weakref` logic within the test."
+      }
+    ],
+    "failures": [],
+    "usage": {
+      "requests": 16,
+      "responses_without_usage": 4,
+      "input_tokens": 25909,
+      "output_tokens": 1797,
+      "estimated_cost_usd": null
+    }
+  }
+}
