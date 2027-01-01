@@ -36,7 +36,11 @@ def main():
                 errors = []
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.goto(f"http://127.0.0.1:{sock.getsockname()[1]}")
+                page.set_viewport_size({"width": 375, "height": 800})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.set_viewport_size({"width": 1440, "height": 900})
                 page.locator("#motion").click()
+                expect(page.locator(".visual")).to_have_class("visual still")
                 page.wait_for_timeout(800)
                 page.screenshot(path=".pytest_cache/desk.png")
                 page.click("#sample")

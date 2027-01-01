@@ -10,12 +10,13 @@
 <script type="module" src="/motion.js"></script>
 </head>
 <body>
-<header><strong>review<span>desk</span><i></i></strong><a href="/docs">API docs ↗</a><span id="mode">Connecting…</span><button id="motion">Pause motion</button><button id="theme">Change theme</button><button id="logout" hidden>Sign out</button></header>
+<header><strong><svg viewBox="0 0 40 36" width="36" aria-hidden="true"><path fill="currentColor" d="M1 18 12 1h9L10 18l11 17h-9zM15 18 26 1h13L28 18l11 17H26z"/></svg>review<span>desk</span></strong><span id="mode">Connecting…</span><a href="/docs">API docs ↗</a><button id="motion">Pause motion</button><button id="theme">Change theme</button><button id="logout" hidden>Sign out</button></header>
 <main>
 <p role="alert" id="notice"></p>
 <section id="login">
-<div class="intro"><div><h1>Review the change.<br>Catch the bug.</h1>
-<p>AI code review for GitHub pull requests and commits.</p></div>
+<div class="intro"><div class="copy"><small>GITHUB &nbsp; / &nbsp; AI CODE REVIEW</small>
+<h1>Catch bugs<span>.</span><br><em>Before merge.</em></h1>
+<p>Review a pull request or commit for bugs, security risks and missing tests. Get a fix for each flagged line.</p>
 <div class="access"><p id="hint">Connect to your reviewer to start.</p>
 <form id="auth" hidden>
 <label id="emailLabel" hidden>Email<input id="email" type="email" autocomplete="username"></label>
@@ -23,13 +24,14 @@
 <button class="primary">Sign in <span>→</span></button>
 </form>
 <button id="sample">Explore a saved review ↗</button></div></div>
-<canvas id="field" aria-hidden="true"></canvas>
-<div class="strip"><span>01 / Security</span><span>02 / Logic</span><span>03 / Error handling</span><span>04 / Test coverage</span></div>
+<div class="visual still" aria-hidden="true"><canvas id="field"></canvas><div class="orbit"></div>
+<div class="cross">+</div><span class="tag top">01 &nbsp; / &nbsp; DIFF</span><span class="tag bottom">02 &nbsp; / &nbsp; REVIEW</span></div></div>
+<div class="strip"><span>Security</span><span>Logic</span><span>Error handling</span><span>Test coverage</span></div>
 </section>
 <div id="workspace" hidden>
 <section>
-<small>GITHUB / PUBLIC REPOSITORIES</small>
-<h1>New review</h1>
+<div class="banner"><div><small>GITHUB / PUBLIC REPOSITORIES</small>
+<h1>New review<span>.</span></h1></div><canvas id="mark" width="420" height="180" aria-hidden="true"></canvas></div>
 <form id="review">
 <label>Repository<input id="repo" required placeholder="owner/repository"></label>
 <label>Change<select id="kind"><option value="pr">Pull request</option><option value="commit">Commit</option></select></label>
@@ -40,7 +42,7 @@
 </section>
 <div id="metrics"></div>
 <div class="columns">
-<section><div class="row"><h2>Recent reviews</h2><button id="refresh">Refresh</button></div><div id="history"></div></section>
+<section><div class="row"><h2>Recent reviews</h2><button id="refresh">Refresh</button></div><button id="probe" hidden>Test database ↗</button><div id="history"></div></section>
 <section><div id="details" aria-live="polite"></div></section>
 </div></div>
 </main></body></html>

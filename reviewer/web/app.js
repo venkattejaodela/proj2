@@ -3,7 +3,7 @@ function theme(value) {
   document.documentElement.dataset.theme = value;
   $("theme").textContent = value === "dark" ? "Light mode" : "Dark mode";
 }
-theme(localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+theme(localStorage.getItem("theme") || "dark");
 $("theme").onclick = () => {
   theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
   localStorage.setItem("theme", document.documentElement.dataset.theme);
@@ -29,6 +29,7 @@ function reset() {
   $("login").hidden = false;
   $("submit").disabled = false;
   $("refresh").disabled = false;
+  $("probe").hidden = true;
   $("logout").textContent = "Sign out";
   notify("");
 }
@@ -101,7 +102,7 @@ function paint(jobs) {
     list.append(button);
   }
   details(active);
-  $("submit").disabled = jobs.some(j => j.status === "running");
+  $("submit").disabled = !token || jobs.some(j => j.status === "running");
 }
 
 async function refresh(initial) {
@@ -116,6 +117,7 @@ async function refresh(initial) {
     }
     $("login").hidden = true;
     $("workspace").hidden = $("logout").hidden = false;
+    $("probe").hidden = !config.url;
     notify("");
     paint(jobs);
     if ($("submit").disabled) timer = setTimeout(() => refresh(), 5000);
@@ -159,6 +161,18 @@ $("sample").onclick = async () => {
   } catch { notify("Sample unavailable."); }
 };
 $("refresh").onclick = () => refresh();
+$("probe").onclick = async () => {
+  const session = token;
+  $("probe").disabled = true;
+  try {
+    await api("/database/check", {});
+    if (session === token) notify("Supabase verified. Test row written, read and rolled back.");
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    $("probe").disabled = false;
+  }
+};
 $("logout").onclick = () => {
   if (token && config.url) fetch(config.url + "/auth/v1/logout?scope=local", {
     method: "POST", headers: {apikey: config.key, Authorization: "Bearer " + token}
