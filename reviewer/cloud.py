@@ -47,6 +47,11 @@ class Cloud:
             "id": job["id"], "owner_id": str(self.owner), "job": job,
         })
 
+    def check(self, jwt: str):
+        result = self.request(jwt, "POST", "/rest/v1/rpc/check_review_history", json={})
+        if result is not True:
+            raise HTTPException(503, "Supabase could not verify review history")
+
     def history(self, jwt: str, limit: int, job_id: UUID | None = None):
         params = {"select": "job", "order": "created_at.desc", "limit": str(limit),
                   "owner_id": f"eq.{self.owner}"}

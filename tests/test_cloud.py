@@ -36,6 +36,9 @@ def cloud(monkeypatch):
             return httpx.Response(200, request=req, json={
                 "id": owner if headers["Authorization"] == "Bearer valid" else str(uuid4())})
         assert headers["Authorization"] == "Bearer valid"
+        if url.endswith("/rest/v1/rpc/check_review_history"):
+            assert method == "POST" and kwargs["json"] == {}
+            return httpx.Response(200, request=req, json=True)
         assert url.endswith("/rest/v1/review_history")
         if method == "POST":
             assert kwargs["json"]["owner_id"] == owner
@@ -78,3 +81,13 @@ def test_reject_secret_key(cloud, monkeypatch):
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_secret_example")
     with pytest.raises(ValueError):
         api.create_app()
+
+
+def test_probe_requires_owner_without_gemini(cloud, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY")
+    with TestClient(api.create_app()) as client:
+        for token, expected in [("wrong", 403), ("valid", 200)]:
+            response = client.post("/database/check", headers={"Authorization": "Bearer " + token})
+            assert response.status_code == expected
+        assert response.json() == {"verified": True}
+        assert not cloud

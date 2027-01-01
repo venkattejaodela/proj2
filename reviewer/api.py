@@ -108,6 +108,14 @@ def create_app() -> FastAPI:
         cloud.verify(credentials.credentials)
         return credentials.credentials
 
+    @app.post("/database/check")
+    def check_database(jwt: str = Depends(access)):
+        """Check owner read/write access without retaining a review or calling Gemini."""
+        if not cloud:
+            raise HTTPException(503, "Supabase is not configured")
+        cloud.check(jwt)
+        return {"verified": True}
+
     def execute(job: Job, key: str, jwt: str):
         try:
             report = run_review(job.target, key, pace)

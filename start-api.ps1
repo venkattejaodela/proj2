@@ -1,9 +1,20 @@
-param([switch]$Live)
+param([switch]$Live, [switch]$Supabase)
 $ErrorActionPreference = 'Stop'
 $oldToken = $env:REVIEW_API_TOKEN
 $oldKey = $env:GEMINI_API_KEY
+$oldUrl = $env:SUPABASE_URL
+$oldPublishable = $env:SUPABASE_PUBLISHABLE_KEY
+$oldOwner = $env:SUPABASE_OWNER_ID
 Push-Location $PSScriptRoot
 try {
+    if ($Supabase) {
+        $env:SUPABASE_URL = (Read-Host 'Supabase project URL (https://...supabase.co)').Trim()
+        $env:SUPABASE_PUBLISHABLE_KEY = (Read-Host 'Publishable key (sb_publishable_ only)').Trim()
+        $env:SUPABASE_OWNER_ID = (Read-Host 'User UUID from Authentication > Users').Trim()
+        if (!$env:SUPABASE_URL -or !$env:SUPABASE_PUBLISHABLE_KEY -or !$env:SUPABASE_OWNER_ID) {
+            throw 'All three Supabase values are required.'
+        }
+    }
     $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
     if (!(Test-Path -LiteralPath $python)) { throw 'Run uv sync --locked --extra api --extra test first.' }
     $env:REVIEW_API_TOKEN = & $python -c 'import secrets; print(secrets.token_urlsafe(32))'
@@ -29,5 +40,8 @@ try {
 } finally {
     $env:REVIEW_API_TOKEN = $oldToken
     $env:GEMINI_API_KEY = $oldKey
+    $env:SUPABASE_URL = $oldUrl
+    $env:SUPABASE_PUBLISHABLE_KEY = $oldPublishable
+    $env:SUPABASE_OWNER_ID = $oldOwner
     Pop-Location
 }
