@@ -53,6 +53,15 @@ function describe(job) {
 }
 
 function details(job) {
+  const r = job?.report;
+  $("metrics").replaceChildren(...[
+    ["Files reviewed", r?.files_with_chunks], ["Findings", r?.findings.length],
+    ["Model requests", r?.usage.requests], ["Reported tokens", r && r.usage.input_tokens + r.usage.output_tokens]
+  ].map(([label, count]) => {
+    const block = node("div", "");
+    block.append(node("div", count?.toLocaleString() ?? "—"), node("small", label));
+    return block;
+  }));
   const panel = $("details");
   panel.replaceChildren(node("h2", job ? describe(job) : "No review selected"));
   if (!job) return panel.append(node("p", "Start a review above to see findings and suggested fixes."));
@@ -66,9 +75,7 @@ function details(job) {
     }
   }
   if (!report) return;
-  const usage = report.usage;
-  panel.append(node("p", report.files_with_chunks + " files reviewed · " + report.skipped_files.length +
-    " skipped · " + usage.requests + " requests · " + (usage.input_tokens + usage.output_tokens) + " reported tokens"));
+  if (report.skipped_files.length) panel.append(node("p", "Skipped: " + report.skipped_files.join(", ")));
   if (report.status === "complete" && !report.findings.length) panel.append(node("h3", "No findings in reviewed changes"));
   for (const finding of report.findings) {
     const item = document.createElement("article");

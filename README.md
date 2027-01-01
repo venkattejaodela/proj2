@@ -18,7 +18,7 @@ On [test PR #1](https://github.com/venkattejaodela/proj2/pull/1), the [first suc
 
 ## Dashboard preview
 
-Start the FastAPI server below and open [Review desk](http://127.0.0.1:8000/). Choose **Explore a saved review** for a read-only example without a Gemini key, Supabase account or model requests. The sample uses the first saved milestone report. Only the theme preference persists in browser storage. The interface is a draft pending visual references.
+Start the FastAPI server below and open [Review desk](http://127.0.0.1:8000/). Choose **Explore a saved review** for a read-only example without a Gemini key, Supabase account or model requests. The sample uses the first saved milestone report. Only the theme preference persists in browser storage. Switch between light and dark themes or pause the interactive line animation. Reduced-motion preferences are respected.
 
 Sign in with the launcher token for local mode or use the optional [Supabase setup](supabase/README.md). Submit a public GitHub repository and PR number or full SHA. The dashboard refreshes while a review runs. Only reviews submitted through this API appear in history. GitHub Actions posts independently.
 

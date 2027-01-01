@@ -7,21 +7,24 @@
 <title>Review desk · Agentic Code Reviewer</title>
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
+<script type="module" src="/motion.js"></script>
 </head>
 <body>
-<header><strong><b>〈/〉</b> Review desk</strong><span id="mode">Connecting…</span><button id="theme">Change theme</button><button id="logout" hidden>Sign out</button></header>
+<header><strong>review<span>desk</span><i></i></strong><a href="/docs">API docs ↗</a><span id="mode">Connecting…</span><button id="motion">Pause motion</button><button id="theme">Change theme</button><button id="logout" hidden>Sign out</button></header>
 <main>
 <p role="alert" id="notice"></p>
 <section id="login">
-<small>AGENTIC CODE REVIEWER</small>
-<h1>Review a change</h1>
-<p id="hint">Connect to your reviewer to start.</p>
+<div class="intro"><div><h1>Review the change.<br>Catch the bug.</h1>
+<p>AI code review for GitHub pull requests and commits.</p></div>
+<div class="access"><p id="hint">Connect to your reviewer to start.</p>
 <form id="auth" hidden>
 <label id="emailLabel" hidden>Email<input id="email" type="email" autocomplete="username"></label>
 <label><span id="credential">Local access token</span><input id="secret" required type="password" autocomplete="current-password"></label>
-<button class="primary">Sign in</button>
+<button class="primary">Sign in <span>→</span></button>
 </form>
-<button id="sample">Explore a saved review</button>
+<button id="sample">Explore a saved review ↗</button></div></div>
+<canvas id="field" aria-hidden="true"></canvas>
+<div class="strip"><span>01 / Security</span><span>02 / Logic</span><span>03 / Error handling</span><span>04 / Test coverage</span></div>
 </section>
 <div id="workspace" hidden>
 <section>
@@ -35,6 +38,7 @@
 </form>
 <p>Gemini 3.1 Flash-Lite · Reviews send public code to Google and use API quota.</p>
 </section>
+<div id="metrics"></div>
 <div class="columns">
 <section><div class="row"><h2>Recent reviews</h2><button id="refresh">Refresh</button></div><div id="history"></div></section>
 <section><div id="details" aria-live="polite"></div></section>
