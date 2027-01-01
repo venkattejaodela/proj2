@@ -1,5 +1,8 @@
 name: Verify live dashboard review
 on:
+  push:
+    branches: [main]
+    paths: [reviewer/context.py]
   workflow_dispatch:
     inputs:
       benchmark:
@@ -23,5 +26,5 @@ jobs:
           "$RUNNER_TEMP/bootstrap/bin/uv" sync --locked --no-install-project --extra api --python 3.12
       - run: .venv/bin/python -m evals.live --case "$BENCHMARK"
         env:
-          BENCHMARK: ${{ inputs.benchmark }}
+          BENCHMARK: ${{ inputs.benchmark || 'django' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

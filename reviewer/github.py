@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .diff import PatchError, patch_counts
+from .diff import PatchError, parse_patch, patch_counts
 from .models import ChangeSet, Failure, FilePatch
 from .retry import retry_http, safe_error
 
@@ -200,7 +200,7 @@ class GitHubClient:
             line for f in files[:4] for line in f.patch.splitlines() if line.startswith("+")
         )))
         paths = {f.file_path for f in files}
-        related = set()
+        related: dict[str, int] = {}
 
         def load(path: str, optional: bool = False):
             try:
@@ -219,7 +219,7 @@ class GitHubClient:
             except (SyntaxError, ValueError, RecursionError):
                 return
             parts = path.split("/")[:-1]
-            for stmt in tree.body:
+            for stmt in ast.walk(tree):
                 if not isinstance(stmt, ast.ImportFrom) or not stmt.module or not parts:
                     continue
                 if not any((alias.asname or alias.name) in names for alias in stmt.names):
@@ -233,9 +233,19 @@ class GitHubClient:
                     prefix = parts[:parts.index(module[0])]
                 else:
                     continue
-                related.add("/".join(prefix + module) + ".py")
+                candidate = "/".join(prefix + module) + ".py"
+                # Prioritize imports introduced in the patch, including lazy imports.
+                priority = 0 if stmt.lineno in added_lines.get(path, ()) else 1
+                related[candidate] = min(priority, related.get(candidate, priority))
 
+        added_lines = {}
         for file in files[:4]:
+            try:
+                added_lines[file.file_path] = {
+                    line.new for _, lines in parse_patch(file.patch) for line in lines if line.kind == "+"
+                }
+            except PatchError:
+                continue
             load(file.file_path)
-        for path in sorted(related - paths)[:3]:
+        for path in sorted(related.keys() - paths, key=lambda p: (related[p], p))[:3]:
             load(path, optional=True)

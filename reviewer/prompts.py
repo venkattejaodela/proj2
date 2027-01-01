@@ -27,6 +27,10 @@ PASSES = {
     "correctness": (
         (Category.LOGIC, Category.ERROR),
         "Check wrong outputs, state changes, lifecycle, boundary conditions and missing recovery. "
+        "For a configurable factory, compare concrete implementations and their inherited members. "
+        "A property supplied by a mixin may be absent on a sibling implementation. Check whether "
+        "a direct lookup could raise AttributeError before any type check. Name the affected "
+        "implementation and attribute. Class outlines are partial; do not assume all members are listed. "
         "Trace changed object lookups back to their actual runtime receiver and check ordinary methods "
         "alongside static and class methods when binding differs. For new instance fields or caches, trace "
         "ownership through subclass cleanup and check whether teardown clears every strong reference. "
@@ -43,6 +47,8 @@ PASSES = {
     ),
 }
 CRITIC = (
+    "For configurable factories, check the factory source and class hierarchy. A concrete "
+    "alternative missing a mixin can establish a trigger even when the default works. "
     "Keep only candidate IDs for independently supported, actionable defects or specific coverage gaps "
     "introduced by this change. Verify the anchor, exact trigger, actual consequence, and supporting "
     "lines. Reject speculative conditions, unsupported claims about external code, pre-existing issues, "

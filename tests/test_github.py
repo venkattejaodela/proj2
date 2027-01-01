@@ -7,6 +7,43 @@ BASE = "b" * 40
 ENTRY = {"filename": "src/a.py", "status": "modified", "additions": 1, "deletions": 1}
 
 
+def test_lazy_factory_import_and_guarded_reads():
+    from reviewer.context import ReviewContext
+    from reviewer.diff import chunk_file
+
+    provider = """def select():
+    return load(config.DRIVER)()
+class Plain:
+    pass
+class Buffered(Plain):
+    @property
+    def buffer(self): return []
+class Alternate(Plain):
+    def __init__(self): self.buffer = []
+"""
+    for expression, direct in [("pick().buffer", True), ("getattr(pick(), 'buffer', None)", False)]:
+        source = f"def run():\n    from .drivers import select as pick\n    return {expression}"
+
+        def handler(request):
+            if "/commits/" in request.url.path:
+                patch = "@@ -0,0 +1,3 @@\n+" + source.replace("\n", "\n+")
+                return httpx.Response(200, json={"sha": HEAD, "parents": [], "files": [
+                    dict(ENTRY, patch=patch, additions=3, deletions=0)]})
+            assert request.url.params["ref"] == HEAD
+            return httpx.Response(200, text=provider if request.url.path.endswith("drivers.py") else source)
+
+        with httpx.Client(base_url="https://api.github.com", transport=httpx.MockTransport(handler)) as client:
+            changes = GitHubClient(client).fetch("org/repo", commit=HEAD, auto_python=True)
+        chunks = chunk_file(changes.files[0], 0, 6000)
+        evidence = ReviewContext(chunks, changes.source_context).evidence(0)
+        factories = [item for item in evidence if "factory" in item]
+        assert bool(factories) == direct
+        if direct:
+            assert factories[0]["member"] == "buffer"
+            assert factories[0]["access_line"] == 3
+            assert factories[0]["class_outline"][2]["member_writes"] == [9]
+
+
 def test_optional_import_not_found_does_not_drop_diff():
     def respond(request):
         if "/commits/" in request.url.path:

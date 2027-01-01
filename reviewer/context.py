@@ -3,7 +3,7 @@
 import ast
 import keyword
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from .diff import size
@@ -33,6 +33,9 @@ class ReviewContext:
     def __init__(self, chunks: list[DiffChunk], source: dict[str, str]):
         self.chunks = chunks
         self.excerpts = []
+        self.modules = {}
+        self.imports = defaultdict(list)
+        self.reads = defaultdict(list)
         self.file_terms: dict[str, set[str]] = {}
         for chunk in chunks:
             terms = self.file_terms.setdefault(chunk.file_path, set())
@@ -44,11 +47,18 @@ class ReviewContext:
                 continue
             try:
                 tree = ast.parse(text)
-            except (SyntaxError, ValueError):
+            except (SyntaxError, ValueError, RecursionError):
                 continue
             lines = text.splitlines()
+            self.modules[path] = (tree, lines)
             classes = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
             for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module:
+                    for alias in node.names:
+                        self.imports[path, alias.asname or alias.name].append((node, alias.name))
+                if (isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load)
+                        and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)):
+                    self.reads[path, node.lineno].append(node)
                 if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     continue
                 owner = next((owner for owner in reversed(classes) if node in owner.body), None)
@@ -57,6 +67,46 @@ class ReviewContext:
                     snippet = "\n".join(lines[start - 1:min(start + 19, node.end_lineno)])
                     self.excerpts.append(SourceExcerpt(path, start, node.name, symbol, snippet, identifiers(snippet)))
         self.frequency = Counter(term for excerpt in self.excerpts for term in excerpt.terms)
+
+    def factory_evidence(self, chunk: DiffChunk):
+        """Resolve direct factory().member reads to local imports and provider classes."""
+        if chunk.file_path not in self.modules:
+            return
+        reads = (node for line in chunk.lines if line.kind == "+"
+                 for node in self.reads.get((chunk.file_path, line.new), ()))
+        for node in reads:
+            name = node.value.func.id
+            imports = self.imports.get((chunk.file_path, name), ())
+            if len(imports) != 1:
+                continue
+            statement, symbol = imports[0]
+            module = statement.module.replace(".", "/") + ".py"
+            if statement.level:
+                module = "/".join(chunk.file_path.split("/")[:-statement.level] + [module])
+            matches = [path for path in self.modules if path == module or path.endswith("/" + module)]
+            if len(matches) != 1:
+                continue
+            path = matches[0]
+            provider, lines = self.modules[path]
+            factory = next((f for f in provider.body if isinstance(f, ast.FunctionDef)
+                            and f.name == symbol), None)
+            if not factory or factory.end_lineno - factory.lineno > 30:
+                continue
+            classes = []
+            for cls in provider.body:
+                if not isinstance(cls, ast.ClassDef):
+                    continue
+                methods = [m.name for m in cls.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                writes = [n.lineno for n in ast.walk(cls) if isinstance(n, (ast.Name, ast.Attribute))
+                          and isinstance(n.ctx, ast.Store)
+                          and ((isinstance(n, ast.Name) and n.id == node.attr) or
+                               (isinstance(n, ast.Attribute) and n.attr == node.attr))
+                          ]
+                classes.append({"line": cls.lineno, "declaration": lines[cls.lineno-1].strip(),
+                                "methods": methods[:20], "member_writes": writes[:5]})
+            yield {"path": path, "access_line": node.lineno, "member": node.attr,
+                   "factory": "\n".join(lines[factory.lineno-1:factory.end_lineno]),
+                   "class_outline": classes[:12]}
 
     def evidence(self, index: int) -> list[dict]:
         chunk = self.chunks[index]
@@ -69,6 +119,9 @@ class ReviewContext:
             if used + weight <= budget:
                 evidence.append(item)
                 used += weight
+
+        for item in self.factory_evidence(chunk):
+            append(item, 2600)
 
         related = [
             (abs(index - position), other)
