@@ -52,3 +52,24 @@ def test_no_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(SystemExit, match="GEMINI_API_KEY"):
         main()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("draft", True), ("state", "closed"), ("base", {"ref": "other"}),
+    ("user", {"type": "Bot"}), ("head", {"sha": "abc", "repo": {"full_name": "fork/b"}}),
+    ("head", {"sha": "old", "repo": {"full_name": "a/b"}}),
+])
+def test_ineligible_pr_stops_before_review(monkeypatch, field, value):
+    from reviewer import action
+
+    pr = {"state": "open", "draft": False, "base": {"ref": "main"}, "user": {"type": "User"},
+          "head": {"sha": "abc", "repo": {"full_name": "a/b"}}}
+    pr[field] = value
+    for key, setting in {"GEMINI_API_KEY": "placeholder", "GITHUB_REPOSITORY": "a/b",
+                         "PR_NUMBER": "1", "PR_HEAD": "abc"}.items():
+        monkeypatch.setenv(key, setting)
+    monkeypatch.setattr(action, "github_client", lambda settings: httpx.Client())
+    monkeypatch.setattr(action, "model_client", lambda settings: httpx.Client())
+    monkeypatch.setattr(GitHubClient, "request", lambda self, path: httpx.Response(200, json=pr))
+    monkeypatch.setattr(GitHubClient, "fetch", lambda *a, **kw: pytest.fail("unexpected diff"))
+    assert main() == 0

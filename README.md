@@ -12,6 +12,10 @@ The [workflow](.github/workflows/review.yml) runs on open, reopen, new commits a
 
 Gemini 3.1 Flash-Lite uses low reasoning, batched requests and eight requests per minute per run. Concurrent PRs share project quota. The 30-minute timeout can interrupt large reviews. Check the comment's commit ID before relying on it. Partial or failed reviews fail the job, while findings alone do not block it. If quota is exhausted, wait for it to reset and rerun the latest job from Actions.
 
+### Live verification
+
+On [test PR #1](https://github.com/venkattejaodela/proj2/pull/1), the [first successful review](https://github.com/venkattejaodela/proj2/actions/runs/53156277437) found division by zero on line 3 with six model requests. The security label overstated the evidence for this standalone function. After adding an empty-input guard and tests, the [second review](https://github.com/venkattejaodela/proj2/actions/runs/53156452197) used four requests, reported zero findings and updated the [same comment](https://github.com/venkattejaodela/proj2/pull/1#issuecomment-8283932274). Both reviews completed without skipped files or stage failures.
+
 ## Setup
 
 Use Python 3.11 or newer. For a reproducible development environment, run `uv sync --locked --extra test` and prefix the following commands with `uv run`. A standard virtual environment also works.
