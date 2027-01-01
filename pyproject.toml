@@ -26,5 +26,8 @@ code-review-eval = "evals.run:main"
 [tool.setuptools.packages.find]
 include = ["reviewer*", "evals*"]
 
+[tool.setuptools.package-data]
+reviewer = ["web/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

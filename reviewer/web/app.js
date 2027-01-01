@@ -1,0 +1,185 @@
+const $ = id => document.getElementById(id);
+function theme(value) {
+  document.documentElement.dataset.theme = value;
+  $("theme").textContent = value === "dark" ? "Light mode" : "Dark mode";
+}
+theme(localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("theme").onclick = () => {
+  theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  localStorage.setItem("theme", document.documentElement.dataset.theme);
+};
+const node = (tag, text) => {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  return el;
+};
+let config, token = "", selected, timer, generation = 0;
+const notify = message => { $("notice").textContent = message; };
+
+function reset() {
+  generation++;
+  clearTimeout(timer);
+  selected = token = "";
+  $("auth").reset();
+  $("review").reset();
+  $("kind").onchange();
+  $("history").replaceChildren();
+  $("details").replaceChildren();
+  $("workspace").hidden = $("logout").hidden = true;
+  $("login").hidden = false;
+  $("submit").disabled = false;
+  $("refresh").disabled = false;
+  $("logout").textContent = "Sign out";
+  notify("");
+}
+
+async function api(path, body) {
+  const response = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    if ([401,403].includes(response.status)) reset();
+    throw Error(typeof data.detail === "string" ? data.detail : "Check the repository and change reference.");
+  }
+  return data;
+}
+
+function describe(job) {
+  const t = job.target;
+  return t.repository + (t.pr ? " #" + t.pr : " @ " + t.commit.slice(0, 10));
+}
+
+function details(job) {
+  const panel = $("details");
+  panel.replaceChildren(node("h2", job ? describe(job) : "No review selected"));
+  if (!job) return panel.append(node("p", "Start a review above to see findings and suggested fixes."));
+  panel.append(node("p", job.status === "running" ? "Review in progress… Updating automatically." : job.status));
+  const report = job.report;
+  for (const message of [job.storage_warning, job.error, ...(report?.failures || []).map(f => f.stage + ": " + f.detail)]) {
+    if (message) {
+      const warning = node("p", message);
+      warning.className = "warning";
+      panel.append(warning);
+    }
+  }
+  if (!report) return;
+  const usage = report.usage;
+  panel.append(node("p", report.files_with_chunks + " files reviewed · " + report.skipped_files.length +
+    " skipped · " + usage.requests + " requests · " + (usage.input_tokens + usage.output_tokens) + " reported tokens"));
+  if (report.status === "complete" && !report.findings.length) panel.append(node("h3", "No findings in reviewed changes"));
+  for (const finding of report.findings) {
+    const item = document.createElement("article");
+    item.append(node("small", (finding.severity + " / " + finding.category.replaceAll("_", " ")).toUpperCase()),
+      node("h3", finding.issue_summary),
+      node("code", finding.file_path + ":" + finding.line_number + " · " + finding.line_side),
+      node("p", "Suggested fix — " + finding.suggested_fix));
+    panel.append(item);
+  }
+}
+
+function paint(jobs) {
+  const list = $("history");
+  list.replaceChildren();
+  const active = jobs.find(j => j.id === selected) || jobs[0];
+  selected = active?.id;
+  if (!active) list.append(node("p", "No reviews yet."));
+  for (const job of jobs) {
+    const button = node("button", describe(job));
+    button.setAttribute("aria-current", String(job.id === selected));
+    button.append(node("time", job.status + " · " + (job.created_at ? new Date(job.created_at).toLocaleString() : "Saved sample")));
+    button.onclick = () => { selected = job.id; paint(jobs); };
+    list.append(button);
+  }
+  details(active);
+  $("submit").disabled = jobs.some(j => j.status === "running");
+}
+
+async function refresh(initial) {
+  clearTimeout(timer);
+  const current = ++generation;
+  try {
+    const jobs = await api("/reviews");
+    if (current !== generation) return;
+    if (initial) {
+      selected = initial.id;
+      if (!jobs.some(j => j.id === selected)) jobs.unshift(initial);
+    }
+    $("login").hidden = true;
+    $("workspace").hidden = $("logout").hidden = false;
+    notify("");
+    paint(jobs);
+    if ($("submit").disabled) timer = setTimeout(() => refresh(), 5000);
+  } catch (error) {
+    if (current === generation || !token) notify(error.message);
+    $("submit").disabled = false;
+  }
+}
+
+$("kind").onchange = () => {
+  const pr = $("kind").value === "pr";
+  $("ref").value = "";
+  $("reference").textContent = pr ? "PR number" : "Commit SHA";
+  $("ref").pattern = pr ? "[1-9][0-9]*" : "[a-fA-F0-9]{40}";
+  $("ref").placeholder = pr ? "42" : "40 characters";
+};
+$("review").onsubmit = async event => {
+  event.preventDefault();
+  $("submit").disabled = true;
+  const kind = $("kind").value;
+  const ref = $("ref").value;
+  const session = token;
+  try {
+    const job = await api("/reviews", {repository: $("repo").value.trim(), [kind]: kind === "pr" ? Number(ref) : ref});
+    if (session === token) await refresh(job);
+  } catch (error) {
+    notify(error.message);
+    $("submit").disabled = false;
+  }
+};
+$("sample").onclick = async () => {
+  try {
+    const job = await (await fetch("/sample.json")).json();
+    reset();
+    $("login").hidden = true;
+    $("workspace").hidden = $("logout").hidden = false;
+    $("logout").textContent = "Exit preview";
+    paint([job]);
+    $("submit").disabled = $("refresh").disabled = true;
+    notify("Read-only sample from the pytest benchmark. Exit preview to sign in.");
+  } catch { notify("Sample unavailable."); }
+};
+$("refresh").onclick = () => refresh();
+$("logout").onclick = () => {
+  if (token && config.url) fetch(config.url + "/auth/v1/logout?scope=local", {
+    method: "POST", headers: {apikey: config.key, Authorization: "Bearer " + token}
+  }).catch(() => {});
+  reset();
+};
+$("auth").onsubmit = async event => {
+  event.preventDefault();
+  const password = $("secret").value;
+  $("secret").value = "";
+  try {
+    if (config.url) {
+      const response = await fetch(config.url + "/auth/v1/token?grant_type=password", {
+        method: "POST", headers: {apikey: config.key, "Content-Type": "application/json"},
+        body: JSON.stringify({email: $("email").value.trim(), password})
+      });
+      if (!response.ok) throw Error("Sign-in failed. Check your Supabase email and password.");
+      token = (await response.json()).access_token;
+    } else token = password.trim();
+    await refresh();
+  } catch (error) { notify(error.message); }
+};
+try {
+  config = await (await fetch("/config")).json();
+  $("mode").textContent = config.url ? "Supabase" : "Local session";
+  $("emailLabel").hidden = !config.url;
+  $("email").required = Boolean(config.url);
+  $("credential").textContent = config.url ? "Password" : "Local access token";
+  $("hint").textContent = config.url ? "Use your reviewer account." : "Enter the temporary token printed by start-api.ps1.";
+  $("auth").hidden = false;
+} catch { notify("Cannot load dashboard settings. Restart the API."); }

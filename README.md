@@ -16,6 +16,14 @@ Gemini 3.1 Flash-Lite uses low reasoning, batched requests and eight requests pe
 
 On [test PR #1](https://github.com/venkattejaodela/proj2/pull/1), the [first successful review](https://github.com/venkattejaodela/proj2/actions/runs/53156277437) found division by zero on line 3 with six model requests. The security label overstated the evidence for this standalone function. After adding an empty-input guard and tests, the [second review](https://github.com/venkattejaodela/proj2/actions/runs/53156452197) used four requests, reported zero findings and updated the [same comment](https://github.com/venkattejaodela/proj2/pull/1#issuecomment-8283932274). Both reviews completed without skipped files or stage failures.
 
+## Dashboard preview
+
+Start the FastAPI server below and open [Review desk](http://127.0.0.1:8000/). Choose **Explore a saved review** for a read-only example without a Gemini key, Supabase account or model requests. The sample uses the first saved milestone report. Only the theme preference persists in browser storage. The interface is a draft pending visual references.
+
+Sign in with the launcher token for local mode or use the optional [Supabase setup](supabase/README.md). Submit a public GitHub repository and PR number or full SHA. The dashboard refreshes while a review runs. Only reviews submitted through this API appear in history. GitHub Actions posts independently.
+
+With Chrome installed, run `uv run --locked --extra api --extra test --with playwright python -m scripts.dashboard_smoke` to exercise preview, theme switching, login, PR and commit submission, finding details, history and logout against a temporary local server with saved findings.
+
 ## FastAPI backend
 
 From the repository root in Windows PowerShell, run these commands to explore the API without provider calls.
@@ -37,7 +45,7 @@ Open [health](http://127.0.0.1:8000/health) or [Swagger UI](http://127.0.0.1:800
 
 For other shells set `REVIEW_API_TOKEN` to a random secret of at least 32 characters and `GEMINI_API_KEY` for live use. Start with `uv run --locked --extra api python -m uvicorn reviewer.api:app --host 127.0.0.1 --port 8000`. Use the local token as a Bearer credential. Health is a liveness check only. Missing configuration returns 503 on submission. Invalid credentials return 401 when authentication is configured.
 
-Run **one worker**. One job runs at a time, concurrent submissions return 429, and only the last 20 jobs are kept in process memory. Restarting loses all jobs. This single-user service shares history across holders of its token. Keep it on localhost until deployment with HTTPS and user isolation. Gemini 3.1 Flash-Lite runs at low effort with eight requests per minute per process. This pacing cannot guarantee free quota. The API and Actions share quota if using the same Google project.
+Run **one worker**. One job runs at a time, concurrent submissions return 429, and only the last 20 jobs are kept in process memory. In local mode restarting clears history and all holders of the token share access. Supabase mode authenticates one owner and stores finished jobs. Keep the server on localhost until deployment with HTTPS. Gemini 3.1 Flash-Lite runs at low effort with eight requests per minute per process. This pacing cannot guarantee free quota. The API and Actions share quota if using the same Google project.
 
 Run the offline test suite with `uv run --locked --extra api --extra test python -m pytest -q`.
 

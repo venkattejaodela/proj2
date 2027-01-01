@@ -7,14 +7,18 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from secrets import compare_digest
 from threading import Lock
+from pathlib import Path
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .cli import github_client, model_client
+from .cloud import Cloud
 from .config import Settings
 from .github import GitHubClient
 from .graph import Reviewer
@@ -42,6 +46,8 @@ class Target(BaseModel):
 
 
 class Job(BaseModel):
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    storage_warning: str | None = None
     id: UUID
     target: Target
     status: Literal["running", "complete", "partial", "failed"]
@@ -72,6 +78,7 @@ def authorize(credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBea
 
 
 def create_app() -> FastAPI:
+    cloud = Cloud.configured()
     jobs: OrderedDict[UUID, Job] = OrderedDict()
     lock = Lock()
     pace = RequestPacer(8)
@@ -88,18 +95,38 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ok"}
 
-    def execute(job: Job, key: str):
+    @app.get("/config")
+    def config():
+        return {"url": cloud.url, "key": cloud.publishable} if cloud else {}
+
+    def access(credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):
+        if not cloud:
+            authorize(credentials)
+            return ""
+        if not credentials:
+            raise HTTPException(401, "Sign in to continue")
+        cloud.verify(credentials.credentials)
+        return credentials.credentials
+
+    def execute(job: Job, key: str, jwt: str):
         try:
             report = run_review(job.target, key, pace)
             result = Job(id=job.id, target=job.target, status=report.status, report=report)
         except Exception as exc:
             LOG.error("Review %s failed (%s)", job.id, type(exc).__name__)
             result = Job(id=job.id, target=job.target, status="failed", error="Review failed")
+        result.created_at = job.created_at
+        if cloud:
+            try:
+                cloud.save(jwt, result.model_dump(mode="json"))
+            except Exception as exc:
+                LOG.warning("Storage unavailable for %s (%s)", job.id, type(exc).__name__)
+                result.storage_warning = "Cloud save failed. This review is available in memory only."
         with lock:
             jobs[job.id] = result
 
-    @app.post("/reviews", status_code=202, dependencies=[Depends(authorize)])
-    def submit(target: Target, response: Response) -> Job:
+    @app.post("/reviews", status_code=202)
+    def submit(target: Target, response: Response, jwt: str = Depends(access)) -> Job:
         """Start a public GitHub review. Poll the Location URL for results."""
         key = os.getenv("GEMINI_API_KEY", "").strip()
         if not key:
@@ -108,21 +135,37 @@ def create_app() -> FastAPI:
             if any(job.status == "running" for job in jobs.values()):
                 raise HTTPException(429, "Review in progress", headers={"Retry-After": "15"})
             job = Job(id=uuid4(), target=target, status="running")
-            app.state.pool.submit(execute, job, key)
+            app.state.pool.submit(execute, job, key, jwt)
             jobs[job.id] = job
             if len(jobs) > MAX_HISTORY:
                 jobs.popitem(last=False)
         response.headers["Location"] = f"/reviews/{job.id}"
         return job
 
-    @app.get("/reviews/{job_id}", dependencies=[Depends(authorize)])
-    def result(job_id: UUID, response: Response) -> Job:
+    @app.get("/reviews")
+    def history(response: Response, jwt: str = Depends(access)) -> list[Job]:
         response.headers["Cache-Control"] = "no-store"
         with lock:
-            if job_id not in jobs:
-                raise HTTPException(404, "Unknown or expired review")
-            return jobs[job_id]
+            recent = dict(jobs)
+        if cloud:
+            for row in cloud.history(jwt, MAX_HISTORY):
+                saved = Job.model_validate(row)
+                recent.setdefault(saved.id, saved)
+        return sorted(recent.values(), key=lambda j: j.created_at, reverse=True)[:MAX_HISTORY]
 
+    @app.get("/reviews/{job_id}")
+    def result(job_id: UUID, response: Response, jwt: str = Depends(access)) -> Job:
+        response.headers["Cache-Control"] = "no-store"
+        with lock:
+            if job_id in jobs:
+                return jobs[job_id]
+        if cloud:
+            rows = cloud.history(jwt, 1, job_id)
+            if rows:
+                return Job.model_validate(rows[0])
+        raise HTTPException(404, "Unknown or expired review")
+
+    app.mount("/", StaticFiles(directory=Path(__file__).with_name("web"), html=True), name="dashboard")
     return app
 
 

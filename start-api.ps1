@@ -18,10 +18,13 @@ try {
         if (!$env:GEMINI_API_KEY) { throw 'Missing Gemini key.' }
     } else {
         Remove-Item Env:GEMINI_API_KEY -ErrorAction SilentlyContinue
-        Write-Host 'Local docs and health only. Use -Live to enable Gemini reviews.'
+        Write-Host 'Dashboard preview and history only. Use -Live to enable Gemini reviews.'
     }
-    Write-Host 'Open http://127.0.0.1:8000/docs and use Authorize with this temporary local token. Keep it private.'
-    Write-Host $env:REVIEW_API_TOKEN
+    Write-Host 'Open http://127.0.0.1:8000/ for the dashboard.'
+    if (!$env:SUPABASE_URL) {
+        Write-Host 'Keep this temporary login token private.'
+        Write-Host $env:REVIEW_API_TOKEN
+    }
     & $python -m uvicorn reviewer.api:app --host 127.0.0.1 --port 8000
 } finally {
     $env:REVIEW_API_TOKEN = $oldToken

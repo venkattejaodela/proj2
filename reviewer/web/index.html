@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Review desk · Agentic Code Reviewer</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><strong><b>〈/〉</b> Review desk</strong><span id="mode">Connecting…</span><button id="theme">Change theme</button><button id="logout" hidden>Sign out</button></header>
+<main>
+<p role="alert" id="notice"></p>
+<section id="login">
+<small>AGENTIC CODE REVIEWER</small>
+<h1>Review a change</h1>
+<p id="hint">Connect to your reviewer to start.</p>
+<form id="auth" hidden>
+<label id="emailLabel" hidden>Email<input id="email" type="email" autocomplete="username"></label>
+<label><span id="credential">Local access token</span><input id="secret" required type="password" autocomplete="current-password"></label>
+<button class="primary">Sign in</button>
+</form>
+<button id="sample">Explore a saved review</button>
+</section>
+<div id="workspace" hidden>
+<section>
+<small>GITHUB / PUBLIC REPOSITORIES</small>
+<h1>New review</h1>
+<form id="review">
+<label>Repository<input id="repo" required placeholder="owner/repository"></label>
+<label>Change<select id="kind"><option value="pr">Pull request</option><option value="commit">Commit</option></select></label>
+<label><span id="reference">PR number</span><input required id="ref" placeholder="42" pattern="[1-9][0-9]*"></label>
+<button class="primary" id="submit">Start review →</button>
+</form>
+<p>Gemini 3.1 Flash-Lite · Reviews send public code to Google and use API quota.</p>
+</section>
+<div class="columns">
+<section><div class="row"><h2>Recent reviews</h2><button id="refresh">Refresh</button></div><div id="history"></div></section>
+<section><div id="details" aria-live="polite"></div></section>
+</div></div>
+</main></body></html>
