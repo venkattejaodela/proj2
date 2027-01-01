@@ -1,5 +1,6 @@
 """Read paginated GitHub REST diffs and recover omitted text patches by SHA."""
 
+import ast
 import difflib
 import re
 from urllib.parse import quote
@@ -68,7 +69,7 @@ class GitHubClient:
 
     def fetch(
         self, repo: str, *, pr: int | None = None, commit: str | None = None,
-        context_paths: tuple[str, ...] = (),
+        context_paths: tuple[str, ...] = (), auto_python: bool = False,
     ) -> ChangeSet:
         if not REPO.fullmatch(repo) or any(part in {".", ".."} for part in repo.split("/")):
             raise ValueError("Expected repository in owner/name format")
@@ -182,9 +183,59 @@ class GitHubClient:
             except API_ERRORS as error:
                 fail(f"Text patch unavailable ({safe_error(error)})", path)
         if head and changes.files:
+            if auto_python:
+                self.python_context(changes, head_repo, head)
             for path in dict.fromkeys(context_paths):
                 try:
                     changes.source_context[path] = self.blob(head_repo, head, path)
                 except API_ERRORS as error:
                     fail(f"Requested source context unavailable ({safe_error(error)})", path)
         return changes
+
+    def python_context(self, changes: ChangeSet, repo: str, revision: str) -> None:
+        """Bound source reads and follow only same-package imports used in the diff."""
+        files = [f for f in changes.files if f.file_path.endswith(".py") and f.status != "removed"]
+        files.sort(key=lambda f: -len(f.patch))
+        names = set(re.findall(r"\b\w+\b", "\n".join(
+            line for f in files[:4] for line in f.patch.splitlines() if line.startswith("+")
+        )))
+        paths = {f.file_path for f in files}
+        related = set()
+
+        def load(path: str, optional: bool = False):
+            try:
+                source = self.blob(repo, revision, path)
+            except API_ERRORS as exc:
+                if optional and isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+                    return
+                changes.failures.append(Failure(stage="context", file_path=path,
+                                                detail=f"Source unavailable ({safe_error(exc)})"))
+                return
+            changes.source_context[path] = source
+            if optional:
+                return
+            try:
+                tree = ast.parse(source)
+            except (SyntaxError, ValueError, RecursionError):
+                return
+            parts = path.split("/")[:-1]
+            for stmt in tree.body:
+                if not isinstance(stmt, ast.ImportFrom) or not stmt.module or not parts:
+                    continue
+                if not any((alias.asname or alias.name) in names for alias in stmt.names):
+                    continue
+                module = stmt.module.split(".")
+                if stmt.level and stmt.level <= len(parts):
+                    prefix = parts[:len(parts) - stmt.level + 1]
+                elif not stmt.level and module[0] in parts:
+                    if len(module) == 1:
+                        continue
+                    prefix = parts[:parts.index(module[0])]
+                else:
+                    continue
+                related.add("/".join(prefix + module) + ".py")
+
+        for file in files[:4]:
+            load(file.file_path)
+        for path in sorted(related - paths)[:3]:
+            load(path, optional=True)

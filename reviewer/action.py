@@ -79,7 +79,7 @@ def main() -> int:
                 or (pr["head"]["repo"] or {}).get("full_name") != repo):
             print("Ineligible or superseded PR, skipping review.")
             return 0
-        changes = api.fetch(repo, pr=number)
+        changes = api.fetch(repo, pr=number, auto_python=True)
         if changes.revision and changes.revision != head:
             print("Superseded revision, skipping review.")
             return 0

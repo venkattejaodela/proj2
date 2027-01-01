@@ -205,7 +205,17 @@ class Reviewer:
 
     def _payload(self, chunk: DiffChunk) -> dict:
         # Omit only default fragment metadata. Preserve coordinates and all source text.
-        return chunk.model_dump(exclude_defaults=self.batch_size > 4)
+        if self.batch_size <= 4:
+            return chunk.model_dump()
+        data = chunk.model_dump(exclude={"lines"})
+        data["line_format"] = "kind, old, new, text, optional fragment metadata"
+        data["lines"] = [
+            [line.kind, line.old, line.new, line.text] + ([line.model_dump(
+                exclude={"kind", "old", "new", "text"}, exclude_defaults=True
+            )] if line.fragment != 1 or line.continues or line.no_newline else [])
+            for line in chunk.lines
+        ]
+        return data
 
     def _batches(
         self, items: Iterable[dict], instruction: str, schema: type[StrictModel],
@@ -316,8 +326,15 @@ class Reviewer:
                         instruction, batch[0], Findings, state["meter"], validate_single,
                     )
                     return {chunk.chunk_id: result.findings}
+                items = batch
+                if self.batch_size > 4 and len(batch) == len(chunks):
+                    # All neighboring hunks are already in this request. On split retry,
+                    # the original items still contain the missing neighbors.
+                    items = [{**item, "supporting_context": [
+                        evidence for evidence in item.get("supporting_context", []) if "diff" not in evidence
+                    ]} for item in batch]
                 response = self.model.call(
-                    batch_instruction, {"items": batch}, BatchFindings, state["meter"], validate_batch,
+                    batch_instruction, {"items": items}, BatchFindings, state["meter"], validate_batch,
                 )
                 return {entry.chunk_id: entry.findings for entry in response.results}
 

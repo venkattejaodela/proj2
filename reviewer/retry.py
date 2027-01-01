@@ -50,11 +50,11 @@ def retry_delay(error: httpx.HTTPError) -> float | None:
         error_type = payload.get("error", {}).get("type")
         if error_code in {"insufficient_quota", "credit_balance_exhausted"} or error_type == "insufficient_quota":
             return None
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, httpx.ResponseNotRead):
         pass
     secondary_limit = (
         response.status_code == 403 and response.is_stream_consumed
-        and b"secondary rate limit" in response.content.lower()
+        and _secondary_limit(response)
     )
     rate_limited = response.status_code == 403 and (
         "retry-after" in headers or headers.get("x-ratelimit-remaining") == "0"
@@ -77,6 +77,13 @@ def retry_delay(error: httpx.HTTPError) -> float | None:
         except (KeyError, ValueError):
             pass
     return 60 if rate_limited else 0
+
+
+def _secondary_limit(response: httpx.Response) -> bool:
+    try:
+        return b"secondary rate limit" in response.content.lower()
+    except httpx.ResponseNotRead:
+        return False
 
 
 def retry_http(operation: Callable[[], T], attempts: int, max_wait: float = 60) -> T:
@@ -110,7 +117,7 @@ def safe_error(error: Exception) -> str:
             if isinstance(message, str) and message:
                 suffix = f" ({code})" if isinstance(code, str) and code else ""
                 return f"HTTP {error.response.status_code}: {message[:240]}{suffix}"
-        except (ValueError, TypeError, AttributeError):
+        except (ValueError, TypeError, AttributeError, httpx.ResponseNotRead):
             pass
         return f"HTTP {error.response.status_code}"
     return type(error).__name__

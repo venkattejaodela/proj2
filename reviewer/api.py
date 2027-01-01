@@ -91,7 +91,8 @@ def run_review(target: Target, key: str, pace: RequestPacer, progress: Callable[
         api = GitHubClient(gh, settings.http_attempts)
         reviewer = Reviewer(OpenAIModel(llm, settings), settings, batched=True,
                             batch_size=LIVE_BATCH_SIZE, progress=progress)
-        return reviewer.review(lambda: api.fetch(target.repository, pr=target.pr, commit=target.commit))
+        return reviewer.review(lambda: api.fetch(target.repository, pr=target.pr, commit=target.commit,
+                                                  auto_python=True))
 
 
 def authorize(credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):
