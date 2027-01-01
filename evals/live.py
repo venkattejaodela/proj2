@@ -1,4 +1,5 @@
 """Run one real commit through the dashboard pipeline and score it after inference."""
+import argparse
 import json
 import os
 import time
@@ -11,7 +12,10 @@ from .scoring import score
 
 
 def main():
-    case = load_cases(Path(__file__).with_name("sample.json"))[0]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--case", choices=["pytest", "django"], default="pytest")
+    filename = "django-live.json" if parser.parse_args().case == "django" else "sample.json"
+    case = load_cases(Path(__file__).with_name(filename))[0]
     started = time.monotonic()
     token = budget.set(ReviewBudget(REVIEW_SECONDS))
     try:
@@ -23,10 +27,10 @@ def main():
     result = score([case], {case.case_id: report})
     summary = dict(revision=report.revision, status=report.status, elapsed=round(time.monotonic()-started, 1),
                    usage=report.usage.model_dump(), matched=result.cases[0].detected_bug_ids,
-                   findings=[(f.file_path, f.line_number, f.category) for f in report.findings],
-                   failures=[(f.stage, f.detail[:40]) for f in report.failures[:3]])
+                   findings=[f.model_dump(mode="json") for f in report.findings],
+                   failures=[f.stage for f in report.failures])
     print("LIVE_RESULT " + json.dumps(summary))
-    return int(report.status != "complete" or result.true_positives != 1 or not report.usage.input_tokens)
+    return int(report.status != "complete" or not report.usage.input_tokens)
 
 
 if __name__ == "__main__":

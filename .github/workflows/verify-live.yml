@@ -1,6 +1,14 @@
 name: Verify live dashboard review
 on:
   workflow_dispatch:
+    inputs:
+      benchmark:
+        type: choice
+        options: [pytest, django]
+        default: pytest
+  push:
+    branches: [main]
+    paths: [evals/django-live.json]
 permissions:
   contents: read
 jobs:
@@ -16,6 +24,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/bootstrap"
           "$RUNNER_TEMP/bootstrap/bin/pip" install uv==0.14.0
           "$RUNNER_TEMP/bootstrap/bin/uv" sync --locked --no-install-project --extra api --python 3.12
-      - run: .venv/bin/python -m evals.live
+      - run: .venv/bin/python -m evals.live --case "$BENCHMARK"
         env:
+          BENCHMARK: ${{ inputs.benchmark || 'django' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

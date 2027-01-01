@@ -1,0 +1,31 @@
+[
+  {
+    "case_id": "django-renderer-engine",
+    "repository": "django/django",
+    "commit_sha": "439242c5943e16dd5a3a68fadac76e5e723eb323",
+    "snapshot": "",
+    "kind": "bug",
+    "issue_url": "https://code.djangoproject.com/ticket/34878",
+    "fix_sha": "fe835c2355072fc2b7a0fbbc57d05477c7ee6ce9",
+    "annotation": "Live only. The upstream fix guards the engine lookup for TemplatesSetting.",
+    "bugs": [
+      {
+        "bug_id": "django-34878",
+        "file_path": "django/template/autoreload.py",
+        "line_side": "RIGHT",
+        "line_start": 42,
+        "line_end": 42,
+        "categories": [
+          "logic_bug",
+          "error_handling"
+        ],
+        "description": "reset_loaders assumes the default form renderer has an engine, causing AttributeError for TemplatesSetting.",
+        "evidence_patterns": [
+          "engine",
+          "renderer|TemplatesSetting",
+          "attribute|missing|lack|absent|does not|without|no engine|not have"
+        ]
+      }
+    ]
+  }
+]
