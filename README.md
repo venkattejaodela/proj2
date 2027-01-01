@@ -166,6 +166,18 @@ DECISIONS.md               Engineering trade-offs
 
 ## Benchmark
 
+### Outside the pytest dataset — Django #34878
+
+The unchanged dashboard pipeline **missed** [Django #34878](https://code.djangoproject.com/ticket/34878) on its first [live run](https://github.com/venkattejaodela/proj2/actions/runs/53169075675). The [label](evals/django-live.json) was pinned before inference and scored separately from the pytest dataset. The [result](evals/django-live-result.json) contains no findings and no stage failures.
+
+| Model | Caught | Elapsed | Requests | Input tokens | Output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gemini 3.1 Flash-Lite, low | 0/1 | 48.5 s | 7 | 12,439 | 997 |
+
+The [changed line](https://github.com/django/django/blob/439242c5943e16dd5a3a68fadac76e5e723eb323/django/template/autoreload.py#L42) reads the default renderer's engine before checking its type. [TemplatesSetting](https://github.com/django/django/blob/439242c5943e16dd5a3a68fadac76e5e723eb323/django/forms/renderers.py#L103) lacks that attribute. The [upstream fix](https://github.com/django/django/commit/fe835c2355072fc2b7a0fbbc57d05477c7ee6ce9) uses a guarded lookup and adds a regression test. No clean control was run, so the false alarm rate is undefined.
+
+To repeat, choose **django** in the manual Verify live dashboard review workflow. A green run indicates successful execution. Check the LIVE_RESULT matched list for detection. The live-only case has no offline snapshot.
+
 ### Live single-commit verification
 
 The [Gemini 3.1 Flash-Lite run](https://github.com/venkattejaodela/proj2/actions/runs/53168291069) reviewed [pytest c8792bd](https://github.com/pytest-dev/pytest/commit/c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa) in 41.6 seconds excluding runner setup. It completed with zero stage failures and one finding, a logic bug at `src/_pytest/python.py:855` matching [pytest-12065](https://github.com/pytest-dev/pytest/issues/12065). The Python source check independently detected this finding. The combined result does not establish that Gemini alone identified it.

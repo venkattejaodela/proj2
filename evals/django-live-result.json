@@ -1,0 +1,19 @@
+{
+  "run": "https://github.com/venkattejaodela/proj2/actions/runs/53169075675",
+  "reviewer_commit": "5bf724aff30173d4a2c8247dfddbf154ff6871bc",
+  "model": "gemini-3.1-flash-lite",
+  "case": "django-34878",
+  "revision": "439242c5943e16dd5a3a68fadac76e5e723eb323",
+  "status": "complete",
+  "elapsed": 48.5,
+  "usage": {
+    "requests": 7,
+    "responses_without_usage": 0,
+    "input_tokens": 12439,
+    "output_tokens": 997,
+    "estimated_cost_usd": null
+  },
+  "matched": [],
+  "findings": [],
+  "failures": []
+}

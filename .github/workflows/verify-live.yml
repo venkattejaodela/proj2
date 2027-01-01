@@ -6,9 +6,6 @@ on:
         type: choice
         options: [pytest, django]
         default: pytest
-  push:
-    branches: [main]
-    paths: [evals/django-live.json]
 permissions:
   contents: read
 jobs:
@@ -26,5 +23,5 @@ jobs:
           "$RUNNER_TEMP/bootstrap/bin/uv" sync --locked --no-install-project --extra api --python 3.12
       - run: .venv/bin/python -m evals.live --case "$BENCHMARK"
         env:
-          BENCHMARK: ${{ inputs.benchmark || 'django' }}
+          BENCHMARK: ${{ inputs.benchmark }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
