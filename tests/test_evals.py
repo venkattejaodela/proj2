@@ -70,6 +70,27 @@ def sample_reports(cases):
     return reports
 
 
+def test_live_context_finds_receiver_without_preloading_benchmark_sources():
+    from reviewer.github import GitHubClient
+
+    case = load_cases(DATASET)[0]
+    changes = load_snapshot(DATASET.parent, case)
+    sources = changes.source_context
+    changes.source_context = {}
+    chunks = [chunk for i, f in enumerate(changes.files) for chunk in chunk_file(f, i, 6000)]
+    assert not check_python_sources(chunks, {})
+
+    def respond(request):
+        assert request.url.params["ref"] == case.commit_sha
+        path = request.url.path.split("/contents/")[1]
+        return httpx.Response(200, text=sources[path]) if path in sources else httpx.Response(404)
+
+    with httpx.Client(base_url="https://api.github.com", transport=httpx.MockTransport(respond)) as http:
+        GitHubClient(http).python_context(changes, case.repository, case.commit_sha)
+    assert "src/_pytest/fixtures.py" in changes.source_context
+    assert any(case.bugs[0].matches(f) for f in check_python_sources(chunks, changes.source_context))
+
+
 def test_python_source_checks_match_both_bugs_through_the_reviewer():
     class EmptyModel:
         def call(self, instruction, data, schema, meter, validate=None):

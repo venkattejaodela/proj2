@@ -7,6 +7,23 @@ BASE = "b" * 40
 ENTRY = {"filename": "src/a.py", "status": "modified", "additions": 1, "deletions": 1}
 
 
+def test_optional_import_not_found_does_not_drop_diff():
+    def respond(request):
+        if "/commits/" in request.url.path:
+            return httpx.Response(200, json={"sha": HEAD, "parents": [], "files": [
+                dict(ENTRY, filename="pkg/a.py", patch="@@ -1 +1 @@\n-old\n+Widget()")
+            ]})
+        assert request.url.params["ref"] == HEAD
+        if request.url.path.endswith("/pkg/a.py"):
+            return httpx.Response(200, text="from .widgets import Widget\nWidget()")
+        assert request.url.path.endswith("/pkg/widgets.py")
+        return httpx.Response(404, stream=httpx.ByteStream(b"missing"))
+
+    with httpx.Client(base_url="https://api.github.com", transport=httpx.MockTransport(respond)) as http:
+        result = GitHubClient(http).fetch("org/repo", commit=HEAD, auto_python=True)
+    assert not result.failures and list(result.source_context) == ["pkg/a.py"]
+
+
 def test_recover_truncated_patch_from_pinned_snapshots():
     def handler(request):
         path, params = request.url.path, request.url.params

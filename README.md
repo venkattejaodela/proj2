@@ -26,6 +26,10 @@ With Chrome installed, run `uv run --locked --extra api --extra test --with play
 
 ## FastAPI backend
 
+Dashboard and Actions reviews retrieve up to four changed Python files and three related modules at the exact reviewed revision. Import selection uses names in added lines and local package paths. The reviewer parses these files without executing them. Only selected source excerpts accompany the diff in model requests. The dashboard sends compact line arrays and omits redundant neighbor diffs when every chunk fits in a single specialist batch. Split retries retain their neighbor evidence.
+
+To check the first pytest regression on demand, open Actions → Verify live dashboard review → Run workflow on main. This runs the dashboard review function directly with the repository Gemini secret and fresh public GitHub data. It uses model quota and prints a scored summary without saving anything to Supabase.
+
 Dashboard jobs have a three-minute budget for starting GitHub and Gemini requests. **Stop review** requests early cancellation through `POST /reviews/{job_id}/stop`. Both interrupt pacing and retry waits. An in-flight request, local processing and saving to Supabase can finish after the cutoff. Interrupted jobs retain available findings and show partial or failed status. The CLI and GitHub Actions do not use this dashboard limit.
 
 The dashboard groups up to ten chunks per model request within a 96,000-unit context budget using conservative UTF-8 byte estimates. Each specialist still runs independently. The API allows two transport attempts and two validation attempts, with smaller batches on validation failure. The CLI, Actions and benchmark defaults are unchanged. During a review the dashboard polls only the active job for its stage, elapsed time and model requests.
@@ -161,6 +165,17 @@ DECISIONS.md               Engineering trade-offs
 ```
 
 ## Benchmark
+
+### Live single-commit verification
+
+The [Gemini 3.1 Flash-Lite run](https://github.com/venkattejaodela/proj2/actions/runs/53168291069) reviewed [pytest c8792bd](https://github.com/pytest-dev/pytest/commit/c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa) in 41.6 seconds excluding runner setup. It completed with zero stage failures and one finding, a logic bug at `src/_pytest/python.py:855` matching [pytest-12065](https://github.com/pytest-dev/pytest/issues/12065). The Python source check independently detected this finding. The combined result does not establish that Gemini alone identified it.
+
+| Same commit | Matched known bug | Requests | Reported tokens |
+| --- | --- | ---: | ---: |
+| Earlier dashboard report | No | 28 | 88,456 |
+| Updated dashboard pipeline | Yes | 6 | 58,289 |
+
+The new run reported 56,862 input and 1,427 output tokens. This comparison covers one known regression, with different execution environments and no clean control. It does not estimate a general catch rate or false alarm rate.
 
 The sample uses two historical pytest regression-introducing commits and one paired fix as a clean control. The labels use a changed-line range, category, and multiple symptom patterns to distinguish the known bug from an unrelated warning on the same line. The clean label is scoped to the bundled diff and is subject to re-adjudication if a reviewer finds a valid issue. See the maintainer reports and snapshot license. [Static method regression](https://github.com/pytest-dev/pytest/issues/12065), [unittest retention regression](https://github.com/pytest-dev/pytest/issues/12367).
 
