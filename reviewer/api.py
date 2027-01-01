@@ -1,0 +1,129 @@
+"""Single-worker, in-memory HTTP service for public GitHub reviews."""
+
+import logging
+import os
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from secrets import compare_digest
+from threading import Lock
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .cli import github_client, model_client
+from .config import Settings
+from .github import GitHubClient
+from .graph import Reviewer
+from .llm import OpenAIModel
+from .models import ReviewReport
+from .retry import RequestPacer
+
+LOG = logging.getLogger(__name__)
+MAX_HISTORY = 20
+
+
+class Target(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    repository: str = Field(pattern=r"^[a-zA-Z0-9_-][a-zA-Z0-9_-]{0,38}/[a-zA-Z0-9_.-]{1,100}$")
+    pr: int | None = Field(default=None, gt=0, le=2147483647)
+    commit: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{40}$")
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        if self.repository.split("/")[1] in {".", ".."}:
+            raise ValueError("Invalid repository name")
+        if (self.pr is None) == (self.commit is None):
+            raise ValueError("Supply exactly one PR number or full commit SHA")
+        return self
+
+
+class Job(BaseModel):
+    id: UUID
+    target: Target
+    status: Literal["running", "complete", "partial", "failed"]
+    report: ReviewReport | None = None
+    error: str | None = None
+
+
+def run_review(target: Target, key: str, pace: RequestPacer) -> ReviewReport:
+    # No inherited provider URL, fallback credentials or private GitHub token.
+    settings = Settings(
+        llm_api_key=key, llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+        llm_model="gemini-3.1-flash-lite", llm_reasoning_effort="low",
+        llm_output_tokens=4500, llm_validation_attempts=2, http_timeout_seconds=45,
+    )
+    with github_client(settings) as gh, model_client(settings) as llm:
+        llm.event_hooks["request"].append(pace)
+        api = GitHubClient(gh, settings.http_attempts)
+        reviewer = Reviewer(OpenAIModel(llm, settings), settings, batched=True)
+        return reviewer.review(lambda: api.fetch(target.repository, pr=target.pr, commit=target.commit))
+
+
+def authorize(credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):
+    token = os.getenv("REVIEW_API_TOKEN", "").strip()
+    if len(token) < 32:
+        raise HTTPException(503, "Set REVIEW_API_TOKEN to at least 32 random characters")
+    if not credentials or not compare_digest(credentials.credentials.encode(), token.encode()):
+        raise HTTPException(401, "Invalid token", headers={"WWW-Authenticate": "Bearer"})
+
+
+def create_app() -> FastAPI:
+    jobs: OrderedDict[UUID, Job] = OrderedDict()
+    lock = Lock()
+    pace = RequestPacer(8)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            app.state.pool = pool
+            yield
+
+    app = FastAPI(title="Agentic Code Reviewer", lifespan=lifespan)
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    def execute(job: Job, key: str):
+        try:
+            report = run_review(job.target, key, pace)
+            result = Job(id=job.id, target=job.target, status=report.status, report=report)
+        except Exception as exc:
+            LOG.error("Review %s failed (%s)", job.id, type(exc).__name__)
+            result = Job(id=job.id, target=job.target, status="failed", error="Review failed")
+        with lock:
+            jobs[job.id] = result
+
+    @app.post("/reviews", status_code=202, dependencies=[Depends(authorize)])
+    def submit(target: Target, response: Response) -> Job:
+        """Start a public GitHub review. Poll the Location URL for results."""
+        key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not key:
+            raise HTTPException(503, "GEMINI_API_KEY is missing")
+        with lock:
+            if any(job.status == "running" for job in jobs.values()):
+                raise HTTPException(429, "Review in progress", headers={"Retry-After": "15"})
+            job = Job(id=uuid4(), target=target, status="running")
+            app.state.pool.submit(execute, job, key)
+            jobs[job.id] = job
+            if len(jobs) > MAX_HISTORY:
+                jobs.popitem(last=False)
+        response.headers["Location"] = f"/reviews/{job.id}"
+        return job
+
+    @app.get("/reviews/{job_id}", dependencies=[Depends(authorize)])
+    def result(job_id: UUID, response: Response) -> Job:
+        response.headers["Cache-Control"] = "no-store"
+        with lock:
+            if job_id not in jobs:
+                raise HTTPException(404, "Unknown or expired review")
+            return jobs[job_id]
+
+    return app
+
+
+app = create_app()

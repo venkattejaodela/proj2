@@ -16,12 +16,37 @@ Gemini 3.1 Flash-Lite uses low reasoning, batched requests and eight requests pe
 
 On [test PR #1](https://github.com/venkattejaodela/proj2/pull/1), the [first successful review](https://github.com/venkattejaodela/proj2/actions/runs/53156277437) found division by zero on line 3 with six model requests. The security label overstated the evidence for this standalone function. After adding an empty-input guard and tests, the [second review](https://github.com/venkattejaodela/proj2/actions/runs/53156452197) used four requests, reported zero findings and updated the [same comment](https://github.com/venkattejaodela/proj2/pull/1#issuecomment-8283932274). Both reviews completed without skipped files or stage failures.
 
+## FastAPI backend
+
+From the repository root in Windows PowerShell, run these commands to explore the API without provider calls.
+
+```powershell
+uv sync --locked --extra api --extra test
+powershell.exe -NoProfile -File .\start-api.ps1
+```
+
+Open [health](http://127.0.0.1:8000/health) or [Swagger UI](http://127.0.0.1:8000/docs). The launcher prints a temporary access token. Keep the console private. Stop the server with Ctrl+C. If local script execution is restricted, the equivalent docs-only command in a shell without provider keys is `.\.venv\Scripts\python.exe -m uvicorn reviewer.api:app`.
+
+### Optional live review
+
+1. Confirm billing is disabled on your Google AI Studio project. GitHub Actions secrets stay on GitHub. The API needs its own local environment value. Only submit public code you can send to Google.
+2. Run `powershell.exe -NoProfile -File .\start-api.ps1 -Live` and enter your Gemini key at the masked prompt.
+3. In Swagger UI choose **Authorize** and paste the temporary local token printed by the launcher. Never put the Gemini key in Swagger.
+4. Choose **POST /reviews**, **Try it out**, replace the whole body with `{"repository":"venkattejaodela/proj2","pr":1}` and select **Execute**. Alternatively supply `commit` with a full 40-character SHA in place of `pr`. Each submission uses quota. The service reads GitHub anonymously and does not post comments.
+5. Copy the returned `id` into **GET /reviews/{job_id}**. Poll until the status is `complete`, `partial` or `failed`. Inspect the report for findings, coverage, stage failures and usage. Polling does not call Gemini.
+
+For other shells set `REVIEW_API_TOKEN` to a random secret of at least 32 characters and `GEMINI_API_KEY` for live use. Start with `uv run --locked --extra api python -m uvicorn reviewer.api:app --host 127.0.0.1 --port 8000`. Use the local token as a Bearer credential. Health is a liveness check only. Missing configuration returns 503 on submission. Invalid credentials return 401 when authentication is configured.
+
+Run **one worker**. One job runs at a time, concurrent submissions return 429, and only the last 20 jobs are kept in process memory. Restarting loses all jobs. This single-user service shares history across holders of its token. Keep it on localhost until deployment with HTTPS and user isolation. Gemini 3.1 Flash-Lite runs at low effort with eight requests per minute per process. This pacing cannot guarantee free quota. The API and Actions share quota if using the same Google project.
+
+Run the offline test suite with `uv run --locked --extra api --extra test python -m pytest -q`.
+
 ## Setup
 
-Use Python 3.11 or newer. For a reproducible development environment, run `uv sync --locked --extra test` and prefix the following commands with `uv run`. A standard virtual environment also works.
+Use Python 3.11 or newer. For a reproducible development environment, run `uv sync --locked --extra api --extra test` and prefix the following commands with `uv run`. A standard virtual environment also works.
 
 ```sh
-python -m pip install -e ".[test]"
+python -m pip install -e ".[api,test]"
 python -m pytest -q
 ```
 
