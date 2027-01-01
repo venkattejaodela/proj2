@@ -55,8 +55,12 @@ def test_validation(client, change):
 @pytest.mark.parametrize("status", ["complete", "partial", "failed"])
 def test_job(client, monkeypatch, status):
     release = Event()
+    ready = Event()
 
-    def review(target, key, pace):
+    def review(target, key, pace, progress):
+        progress("Checking security")
+        progress(None)
+        ready.set()
         assert target.pr == 1 and key == "fake"
         assert release.wait(5)
         return ReviewReport(target="owner/project#1", revision=SHA, status=status, chunks_total=1,
@@ -65,6 +69,9 @@ def test_job(client, monkeypatch, status):
     monkeypatch.setattr(api, "run_review", review)
     response = client.post("/reviews", json=TARGET)
     assert response.status_code == 202
+    assert ready.wait(3)
+    running = client.get(response.headers["location"]).json()
+    assert running["stage"] == "Checking security" and running["requests_sent"] == 1
     assert client.post("/reviews", json=TARGET).status_code == 429
     release.set()
     assert wait(client, response.headers["location"])["report"]["status"] == status

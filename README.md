@@ -26,6 +26,10 @@ With Chrome installed, run `uv run --locked --extra api --extra test --with play
 
 ## FastAPI backend
 
+The dashboard groups up to ten chunks per model request within a 96,000-unit context budget using conservative UTF-8 byte estimates. Each specialist still runs independently. The API allows two transport attempts and two validation attempts, with smaller batches on validation failure. The CLI, Actions and benchmark defaults are unchanged. During a review the dashboard polls only the active job for its stage, elapsed time and model requests.
+
+On the bundled `c8792bd` snapshot, a simulated model returning valid summaries and no findings needed 5 requests instead of 21 across the same 10 chunks. This measures request scheduling only. Live findings require critic calls, and retries or rate limits can increase duration. The larger dashboard batches have not been evaluated for detection accuracy on live Gemini.
+
 From the repository root in Windows PowerShell, run these commands to explore the API without provider calls.
 
 ```powershell

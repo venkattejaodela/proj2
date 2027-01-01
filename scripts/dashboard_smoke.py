@@ -19,7 +19,13 @@ def main():
     os.environ.update(REVIEW_API_TOKEN=token, GEMINI_API_KEY="test")
     data = json.loads(Path("evals/gemini-milestone1-reports.json").read_text(encoding="utf8"))
     report = api.ReviewReport.model_validate_json(json.dumps(next(iter(data.values()))))
-    api.run_review = lambda *args: report
+    def simulate(target, key, pace, progress):
+        progress("Checking logic and errors")
+        progress(None)
+        time.sleep(.5)
+        return report
+
+    api.run_review = simulate
     server = uvicorn.Server(uvicorn.Config(api.create_app(), log_level="warning"))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -54,6 +60,7 @@ def main():
                 page.fill("#repo", "pytest-dev/pytest")
                 page.fill("#ref", "1")
                 page.click("#submit")
+                expect(page.locator("#details")).to_contain_text("elapsed")
                 expect(page.locator("article")).to_have_count(len(report.findings), timeout=12000)
                 page.select_option("#kind", "commit")
                 page.fill("#ref", "a" * 40)

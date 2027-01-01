@@ -131,6 +131,7 @@ def test_incomplete_clean_report_does_not_count_as_a_clean_success():
 
 
 def test_batched_review_covers_the_same_chunks_with_fewer_requests():
+    from reviewer.api import LIVE_BATCH_SIZE, live_settings
     summary = {"intent": "Change fixture handling.", "scope": "Fixture lifecycle."}
 
     def respond(request):
@@ -155,6 +156,15 @@ def test_batched_review_covers_the_same_chunks_with_fewer_requests():
         model = OpenAIModel(client, settings)
         original = [Reviewer(model, settings).review(snapshot) for snapshot in snapshots]
         batched = [Reviewer(model, settings, batched=True).review(snapshot) for snapshot in snapshots]
+        live = live_settings("offline")
+        fast = [Reviewer(OpenAIModel(client, live), live, batched=True, batch_size=LIVE_BATCH_SIZE)
+                .review(snapshot) for snapshot in snapshots]
+    for old, new in zip(batched, fast, strict=True):
+        print(old.target, old.chunks_total, old.usage.requests, new.usage.requests)
+        assert new.status == "complete"
+        assert new.chunks_total == old.chunks_total
+        assert new.findings == old.findings
+        assert new.usage.requests < old.usage.requests
     for before, after in zip(original, batched, strict=True):
         assert after.status == before.status == "complete"
         assert after.chunks_total == before.chunks_total

@@ -89,10 +89,15 @@ def fingerprint(text: str) -> tuple[str, ...]:
 
 
 class Reviewer:
-    def __init__(self, model: ReviewModel, settings: Settings, *, batched: bool = False):
+    def __init__(self, model: ReviewModel, settings: Settings, *, batched: bool = False,
+                 batch_size: int = 4, progress: Callable[[str], None] | None = None):
         self.model = model
         self.settings = settings
         self.batched = batched
+        if not 1 <= batch_size <= 12:
+            raise ValueError("Batch size must be between 1 and 12")
+        self.batch_size = batch_size if batched else 1
+        self.progress = progress or (lambda stage: None)
         self.chunk_budget = min(6000, settings.llm_context_tokens - settings.llm_output_tokens - 7000)
         graph = StateGraph(State)
         graph.add_node("ingest", self._ingest)
@@ -131,6 +136,7 @@ class Reviewer:
                 "context": ReviewContext(chunks, changes.source_context)}
 
     def _understand(self, state: State) -> dict:
+        self.progress("Understanding changes")
         summaries = {}
         failures = list(state["failures"])
         test_context = []
@@ -138,7 +144,7 @@ class Reviewer:
         observations = []
         chunks = state["chunks"]
         instruction = prompts.SUMMARY + " Return one summary per chunk with its chunk_id."
-        items = ({"chunk": chunk.model_dump()} for chunk in chunks)
+        items = ({"chunk": self._payload(chunk)} for chunk in chunks)
 
         def summarize(start: int, batch: list[dict]) -> dict[str, ChangeSummary]:
             if len(batch) == 1:
@@ -182,8 +188,13 @@ class Reviewer:
         latest = None
         while len(observations) > 1:
             reduced = []
-            for start in range(0, len(observations), 8):
-                group = observations[start:start + 8]
+            width = 8
+            if self.batch_size > 4 and len(observations) <= 64 and request_fits(
+                self.settings, prompts.ROLLUP, {"observations": observations}, ChangeSummary
+            ):
+                width = len(observations)
+            for start in range(0, len(observations), width):
+                group = observations[start:start + width]
                 try:
                     latest = self.model.call(prompts.ROLLUP, {"observations": group}, ChangeSummary, meter)
                     reduced.append({"intent": clip(latest.intent, 170), "scope": clip(latest.scope, 170)})
@@ -192,10 +203,14 @@ class Reviewer:
             observations = reduced
         return latest if observations else None
 
+    def _payload(self, chunk: DiffChunk) -> dict:
+        # Omit only default fragment metadata. Preserve coordinates and all source text.
+        return chunk.model_dump(exclude_defaults=self.batch_size > 4)
+
     def _batches(
         self, items: Iterable[dict], instruction: str, schema: type[StrictModel],
     ) -> Iterator[tuple[int, list[dict]]]:
-        limit = 4 if self.batched else 1
+        limit = self.batch_size
         remaining = iter(items)
         pending: list[dict] = []
         start = 0
@@ -241,6 +256,8 @@ class Reviewer:
             batch_instruction += " Use supporting_context for source evidence outside the anchor chunk."
 
         def run(state: State) -> dict:
+            self.progress({"security": "Checking security", "correctness": "Checking logic and errors",
+                           "tests": "Checking test coverage"}[stage])
             failures = list(state["failures"])
             candidates = defaultdict(list, {
                 key: list(value) for key, value in state.get("candidates", {}).items()
@@ -267,7 +284,7 @@ class Reviewer:
                                 "chunk_id": neighbor.chunk_id, "intent": clip(summary.intent, 150),
                                 "scope": clip(summary.scope, 150),
                             })
-                    data = {"chunk": chunk.model_dump(), "local_change_context": context}
+                    data = {"chunk": self._payload(chunk), "local_change_context": context}
                     overall = state["overall_summary"]
                     if overall:
                         data["overall_change_context"] = {
@@ -326,6 +343,7 @@ class Reviewer:
             data["supporting_context"] = included
 
     def _critic(self, state: State) -> dict:
+        self.progress("Verifying findings")
         comments = []
         failures = list(state["failures"])
         chunks = state["chunks"]
@@ -358,7 +376,7 @@ class Reviewer:
 
                 try:
                     instruction = prompts.CRITIC + " Drop duplicates of the already accepted claims."
-                    data = {"chunk": chunk.model_dump(), "candidates": items,
+                    data = {"chunk": self._payload(chunk), "candidates": items,
                             "already_accepted": approved_context[-3:],
                             "sample_of_changed_test_summaries": state["changed_test_context"]}
                     self._attach_context(data, state, position, instruction, Critique)

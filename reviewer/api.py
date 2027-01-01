@@ -9,7 +9,7 @@ from secrets import compare_digest
 from threading import Lock
 from pathlib import Path
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Callable, Literal
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Response
@@ -46,6 +46,8 @@ class Target(BaseModel):
 
 
 class Job(BaseModel):
+    stage: str | None = None
+    requests_sent: int = 0
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     storage_warning: str | None = None
     id: UUID
@@ -55,17 +57,30 @@ class Job(BaseModel):
     error: str | None = None
 
 
-def run_review(target: Target, key: str, pace: RequestPacer) -> ReviewReport:
+LIVE_BATCH_SIZE = 10
+
+
+def live_settings(key: str) -> Settings:
     # No inherited provider URL, fallback credentials or private GitHub token.
-    settings = Settings(
+    return Settings(
         llm_api_key=key, llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
         llm_model="gemini-3.1-flash-lite", llm_reasoning_effort="low",
-        llm_output_tokens=4500, llm_validation_attempts=2, http_timeout_seconds=45,
+        llm_context_tokens=96000, llm_output_tokens=4500, llm_validation_attempts=2,
+        http_attempts=2, http_timeout_seconds=45,
     )
+
+
+def run_review(target: Target, key: str, pace: RequestPacer, progress: Callable[[str | None], None]) -> ReviewReport:
+    settings = live_settings(key)
     with github_client(settings) as gh, model_client(settings) as llm:
-        llm.event_hooks["request"].append(pace)
+        def track(request):
+            pace(request)
+            progress(None)
+
+        llm.event_hooks["request"].append(track)
         api = GitHubClient(gh, settings.http_attempts)
-        reviewer = Reviewer(OpenAIModel(llm, settings), settings, batched=True)
+        reviewer = Reviewer(OpenAIModel(llm, settings), settings, batched=True,
+                            batch_size=LIVE_BATCH_SIZE, progress=progress)
         return reviewer.review(lambda: api.fetch(target.repository, pr=target.pr, commit=target.commit))
 
 
@@ -117,14 +132,22 @@ def create_app() -> FastAPI:
         return {"verified": True}
 
     def execute(job: Job, key: str, jwt: str):
+        def progress(stage: str | None):
+            with lock:
+                current = jobs[job.id]
+                update = {"stage": stage} if stage else {"requests_sent": current.requests_sent + 1}
+                jobs[job.id] = current.model_copy(update=update)
+
         try:
-            report = run_review(job.target, key, pace)
-            result = Job(id=job.id, target=job.target, status=report.status, report=report)
+            report = run_review(job.target, key, pace, progress)
+            result = Job(id=job.id, target=job.target, status=report.status, report=report,
+                         requests_sent=report.usage.requests)
         except Exception as exc:
             LOG.error("Review %s failed (%s)", job.id, type(exc).__name__)
             result = Job(id=job.id, target=job.target, status="failed", error="Review failed")
         result.created_at = job.created_at
         if cloud:
+            progress("Saving review")
             try:
                 cloud.save(jwt, result.model_dump(mode="json"))
             except Exception as exc:
@@ -142,7 +165,7 @@ def create_app() -> FastAPI:
         with lock:
             if any(job.status == "running" for job in jobs.values()):
                 raise HTTPException(429, "Review in progress", headers={"Retry-After": "15"})
-            job = Job(id=uuid4(), target=target, status="running")
+            job = Job(id=uuid4(), target=target, status="running", stage="Fetching GitHub diff")
             app.state.pool.submit(execute, job, key, jwt)
             jobs[job.id] = job
             if len(jobs) > MAX_HISTORY:

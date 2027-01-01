@@ -57,7 +57,7 @@ function details(job) {
   const r = job?.report;
   $("metrics").replaceChildren(...[
     ["Files reviewed", r?.files_with_chunks], ["Findings", r?.findings.length],
-    ["Model requests", r?.usage.requests], ["Reported tokens", r && r.usage.input_tokens + r.usage.output_tokens]
+    ["Model requests", r?.usage.requests ?? job?.requests_sent], ["Reported tokens", r && r.usage.input_tokens + r.usage.output_tokens]
   ].map(([label, count]) => {
     const block = node("div", "");
     block.append(node("div", count?.toLocaleString() ?? "—"), node("small", label));
@@ -66,7 +66,10 @@ function details(job) {
   const panel = $("details");
   panel.replaceChildren(node("h2", job ? describe(job) : "No review selected"));
   if (!job) return panel.append(node("p", "Start a review above to see findings and suggested fixes."));
-  panel.append(node("p", job.status === "running" ? "Review in progress… Updating automatically." : job.status));
+  const seconds = Math.max(0, Math.floor((Date.now()-Date.parse(job.created_at))/1000));
+  panel.append(node("p", job.status === "running"
+    ? (job.stage || "Review in progress") + " · " + Math.floor(seconds/60) + "m " + seconds%60 + "s elapsed"
+    : job.status));
   const report = job.report;
   for (const message of [job.storage_warning, job.error, ...(report?.failures || []).map(f => f.stage + ": " + f.detail)]) {
     if (message) {
@@ -105,6 +108,22 @@ function paint(jobs) {
   $("submit").disabled = !token || jobs.some(j => j.status === "running");
 }
 
+function poll(jobs, current) {
+  const index = jobs.findIndex(j => j.status === "running");
+  if (index < 0) return;
+  timer = setTimeout(async () => {
+    try {
+      const job = await api("/reviews/" + jobs[index].id);
+      if (current !== generation) return;
+      jobs[index] = job;
+      paint(jobs);
+      poll(jobs, current);
+    } catch (error) {
+      if (current === generation || !token) notify(error.message + " Use Refresh to retry.");
+    }
+  }, 4000);
+}
+
 async function refresh(initial) {
   clearTimeout(timer);
   const current = ++generation;
@@ -120,7 +139,7 @@ async function refresh(initial) {
     $("probe").hidden = !config.url;
     notify("");
     paint(jobs);
-    if ($("submit").disabled) timer = setTimeout(() => refresh(), 5000);
+    poll(jobs, current);
   } catch (error) {
     if (current === generation || !token) notify(error.message);
     $("submit").disabled = false;
