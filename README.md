@@ -166,7 +166,14 @@ DECISIONS.md               Engineering trade-offs
 
 ## Benchmark
 
-### Outside the pytest dataset — Django #34878
+### Django #34878 — original miss and regression retest
+
+After adding function-local import resolution and class hierarchy evidence, the [live retest](https://github.com/venkattejaodela/proj2/actions/runs/53169617143) reported the missing renderer attribute at line 42. The [saved finding](evals/django-live-retest.json) describes the correct AttributeError. Django's guarded lookup also accommodates custom implementations. The scoring rule was unchanged. This case informed the improvement, so the retest does not measure generalization to new repositories.
+
+| Run | Caught | Elapsed | Requests | Reported tokens | Stage failures |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 0/1 | 48.5 s | 7 | 13,436 | 0 |
+| Retest | 1/1 | 49.4 s | 7 | 13,491 | 0 |
 
 The unchanged dashboard pipeline **missed** [Django #34878](https://code.djangoproject.com/ticket/34878) on its first [live run](https://github.com/venkattejaodela/proj2/actions/runs/53169075675). The [label](evals/django-live.json) was pinned before inference and scored separately from the pytest dataset. The [result](evals/django-live-result.json) contains no findings and no stage failures.
 

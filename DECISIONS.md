@@ -27,3 +27,9 @@ Process one graph stage at a time and catch operational failures at file, chunk,
 Reuse an HTTP connection pool for each API and send bounded source chunks. Local summaries inform all three passes, and an eight-way reduction supplies compact global context. Skip critic calls for empty or low-confidence-only candidate sets, and batch approved-ID decisions. Sequential requests make usage aggregation and rate-limit behavior predictable. Large reviews take longer and spend more in proportion to the reviewable chunks.
 
 Count every model HTTP attempt, including transport retries and rejected model outputs. Sum usage reported by the provider and count attempts without usable usage separately. Estimate dollars from configured input and output rates only when usage is available for all attempts. This estimate uses the specified flat token rates.
+
+## Factory return types
+
+For an added Python expression such as `choose_backend().buffer`, follow an unambiguous local import, including aliases and imports inside functions. Prefer modules imported on changed lines within the three-module limit. Include short factory definitions and a bounded outline of sibling classes, methods and assignments in the evidence available to the model and critic. A class outline can be incomplete, especially with dynamic attributes or external bases. This evidence alone never emits a finding.
+
+The lookup handles direct calls to imported names. It skips ambiguous aliases, indirect assignments and long factories. These limits constrain source reads and token use. A benchmark case used to design this change is a regression check in subsequent runs, not an independent measure of accuracy.

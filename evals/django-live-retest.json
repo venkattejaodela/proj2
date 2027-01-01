@@ -1,0 +1,31 @@
+{
+  "run": "https://github.com/venkattejaodela/proj2/actions/runs/53169617143",
+  "reviewer_commit": "459e67269db91538d1540035dab7f0d9ebf3a1a0",
+  "model": "gemini-3.1-flash-lite",
+  "case": "django-34878",
+  "revision": "439242c5943e16dd5a3a68fadac76e5e723eb323",
+  "status": "complete",
+  "elapsed": 49.4,
+  "usage": {
+    "requests": 7,
+    "responses_without_usage": 0,
+    "input_tokens": 12784,
+    "output_tokens": 707,
+    "estimated_cost_usd": null
+  },
+  "matched": [
+    "django-34878"
+  ],
+  "findings": [
+    {
+      "file_path": "django/template/autoreload.py",
+      "line_number": 42,
+      "line_side": "RIGHT",
+      "category": "logic_bug",
+      "severity": "medium",
+      "issue_summary": "Accessing .engine on arbitrary form renderers can raise AttributeError",
+      "suggested_fix": "Add a try-except block to catch AttributeError or verify that the returned renderer instance is an instance of EngineMixin (or a subclass that provides the engine attribute) before accessing .engine."
+    }
+  ],
+  "failures": []
+}
