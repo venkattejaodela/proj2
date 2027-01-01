@@ -19,7 +19,7 @@ from .models import (
     Candidate, ChangeSet, ChangeSummary, Critique, DiffChunk, Failure,
     Findings, ReviewComment, ReviewReport, Severity, StrictModel,
 )
-from .python_checks import check_python_sources
+from .python_checks import check_python_sources, filter_relocated_import_claims
 from .retry import safe_error
 
 LOG = logging.getLogger(__name__)
@@ -387,7 +387,8 @@ class Reviewer:
             status = "partial" if state["successful_passes"] else "failed"
         unique = {}
         source_findings = check_python_sources(state["chunks"], changes.source_context)
-        for comment in source_findings + state["comments"]:
+        reviewed_findings = filter_relocated_import_claims(state["comments"], changes.files)
+        for comment in source_findings + reviewed_findings:
             key = (comment.file_path, comment.line_side, comment.line_number,
                    fingerprint(comment.issue_summary))
             unique.setdefault(key, comment)

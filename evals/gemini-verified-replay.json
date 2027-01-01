@@ -1,0 +1,127 @@
+{
+  "pytest-xunit-staticmethod": {
+    "target": "pytest-dev/pytest@c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "revision": "c8792bd0800b8ffc536a6ce251f9eb3075b5f5fa",
+    "status": "complete",
+    "chunks_total": 10,
+    "files_with_chunks": 2,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 615,
+        "line_side": "RIGHT",
+        "category": "missing_test",
+        "severity": "medium",
+        "issue_summary": "Core fixture registration refactored from implicit decorator to explicit imperative call without corresponding tests.",
+        "suggested_fix": "Add a regression test specifically verifying the execution order and scope of xUnit-style setup/teardown fixtures after this change, ensuring they correctly trigger for module-level setup/teardown across typical test collection scenarios."
+      },
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 644,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "Accessing `request.function` inside a fixture can raise AttributeError if the scope is not strictly 'function'.",
+        "suggested_fix": "Add a check for `request.scope == 'function'` or use `getattr(request, 'function', None)` with a fallback to ensure safety in different contexts."
+      },
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 855,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "A staticmethod test with setup_method can raise AttributeError. The fixture derives the receiver from the function's __self__, which is absent for a staticmethod, and then resolves setup_method on None.",
+        "suggested_fix": "Resolve the per-test class instance from the collected item before binding the hook. Cover a class with both a method hook and a staticmethod test."
+      },
+      {
+        "file_path": "src/_pytest/unittest.py",
+        "line_number": 73,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "high",
+        "issue_summary": "Fixture registration is incomplete for class-level setup/teardown methods.",
+        "suggested_fix": "Register the fixture using `self.session._fixturemanager._register_fixture` after defining the fixture function in `_register_unittest_setup_class_fixture`, similar to the `_register_setup_method_fixture` implementation."
+      },
+      {
+        "file_path": "src/_pytest/unittest.py",
+        "line_number": 147,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "Accessing request.instance for class-scope fixtures can return None or invalid state",
+        "suggested_fix": "Use request.cls or verify that request.instance is populated before accessing it to avoid AttributeErrors or incorrect state usage in setup_method fixtures."
+      }
+    ],
+    "failures": [],
+    "usage": {
+      "requests": 57,
+      "responses_without_usage": 14,
+      "input_tokens": 120980,
+      "output_tokens": 5046,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention": {
+    "target": "pytest-dev/pytest@0dc036035107b213c9b73bf965cbd7356111b85a",
+    "revision": "0dc036035107b213c9b73bf965cbd7356111b85a",
+    "status": "complete",
+    "chunks_total": 10,
+    "files_with_chunks": 6,
+    "skipped_files": [],
+    "findings": [
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 1758,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "AttributeError suppression in instance property may mask state initialization issues",
+        "suggested_fix": "Initialize self._instance to None in the __init__ method instead of relying on try/except AttributeError during property access."
+      },
+      {
+        "file_path": "src/_pytest/python.py",
+        "line_number": 1763,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "TestCaseFunction retains the test instance after teardown. The inherited instance property caches the instance in _instance, and teardown clears other state while leaving that strong reference alive.",
+        "suggested_fix": "Clear self._instance in TestCaseFunction.teardown after the last use of the test instance."
+      },
+      {
+        "file_path": "testing/python/integration.py",
+        "line_number": 446,
+        "line_side": "RIGHT",
+        "category": "logic_bug",
+        "severity": "medium",
+        "issue_summary": "Forcing unique instance creation for every test method, including class and static methods, disrupts class-scoped fixture lifecycle and state sharing.",
+        "suggested_fix": "Ensure that instances are only instantiated when required (i.e., for instance methods). Static and class methods should not be forced into an instance-bound context, as this breaks class-scoped fixtures that rely on shared state across test methods."
+      }
+    ],
+    "failures": [],
+    "usage": {
+      "requests": 23,
+      "responses_without_usage": 0,
+      "input_tokens": 65075,
+      "output_tokens": 2814,
+      "estimated_cost_usd": null
+    }
+  },
+  "pytest-unittest-retention-fix": {
+    "target": "pytest-dev/pytest@f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "revision": "f8dfc1d5f0e576d5af4e84712e90d73b06763c89",
+    "status": "complete",
+    "chunks_total": 5,
+    "files_with_chunks": 3,
+    "skipped_files": [],
+    "findings": [],
+    "failures": [],
+    "usage": {
+      "requests": 15,
+      "responses_without_usage": 2,
+      "input_tokens": 31279,
+      "output_tokens": 2698,
+      "estimated_cost_usd": null
+    }
+  }
+}

@@ -141,6 +141,15 @@ Datasets can be a JSON array or JSONL with one case per line. Each case names a 
 | Gemini 3.1 Flash-Lite, low effort, paced and checkpointed, complete | 2 | 0 | 0% | 1 | 1 | 100% |
 | Gemini 3.1 Flash-Lite, expanded source context, complete | 2 | 0 | 0% | 1 | 0 | 0% |
 | Offline replay of expanded-source Gemini responses with Python source checks | 2 | 2 | 100% | 1 | 0 | 0% |
+| [Fresh Gemini 3.1 Flash-Lite with Python checks](evals/gemini-verified-reports.json) | 2 | 2 | 100% | 1 | 1 | 100% |
+| [Same responses replayed after import fix](evals/gemini-verified-replay.json) | 2 | 2 | 100% | 1 | 0 | 0% |
+| [Milestone 1, original live bug reviews plus fresh clean rerun](evals/gemini-milestone1-reports.json) | 2 | 2 | 100% | 1 | 0 | 0% |
+
+All three milestone reviews completed. The Python checks detected the static method binding bug (`pytest-12065`) and retained test instance (`pytest-12367`). The first full live run used low reasoning and recorded 95 requests. It incorrectly flagged a removed `gc` import that had moved into a generated test module. The reviewer now checks for the import, its use and a pytest run in the same test before filtering that warning.
+
+Replaying the original responses removed the warning and left both bug reports unchanged. A separate live review of the clean control with a new checkpoint also produced zero findings. The final row combines those two original bug reviews with that new control. These three cases guided development. The false alarm rate covers only one clean control and excludes six additional ungraded findings on the buggy revisions.
+
+Reproduce the milestone scores offline with `python -m evals.run evals/sample.json --reports evals/gemini-milestone1-reports.json`.
 
 The bundled live run used Gemini 3.1 Flash-Lite with low reasoning through Google AI Studio. All three cases completed as `partial` reviews because the free endpoint returned transient 503 responses, rate limits, read timeouts, and a small number of malformed outputs. The run made 121 requests, received 126,423 input tokens and 6,605 output tokens, and had 18 responses without provider usage metadata. Cost is therefore not estimated. The measured 0% bug catch rate and 100% false alarm rate describe this quota-constrained partial run, not a stable quality baseline. The full reports are stored in `evals/gemini-reports.json`.
 
@@ -152,4 +161,4 @@ The paced and checkpointed run completed all three reviews with zero recorded st
 
 The expanded-source run completed all three reviews and scored zero warnings on the single clean control. Both labeled bugs were still missed. The run started at low effort with the same pacing and retry settings. Corrective requests after truncation used minimal reasoning and could increase the completion limit to 8,000 tokens. Checkpointed usage was 107 requests, 223,956 reported input tokens, 10,964 reported output tokens, and 23 requests without usage metadata. Uncheckpointed attempts from earlier invocations are excluded. Offline scoring reproduced the live metrics. [Expanded-source report](evals/gemini-context-reports.json).
 
-The offline replay reused the expanded-source run's saved Gemini responses and applied the new syntax-tree checks. It completed all three reviews, detected both labeled bugs, and reported zero warnings on the clean control without making provider requests. A fresh Gemini run is pending. These cases guided the changes, so the replay measures this bundle. [Offline replay report](evals/gemini-python-checks-replay.json).
+The [earlier offline replay](evals/gemini-python-checks-replay.json) applied the syntax-tree checks to saved expanded-source Gemini responses. It detected both labeled bugs and reported zero warnings on the clean control without making provider requests.

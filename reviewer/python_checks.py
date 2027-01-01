@@ -1,11 +1,14 @@
 """Conservative checks for Python test fixture binding and instance lifetimes."""
 
 import ast
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import PurePosixPath
+from textwrap import dedent
 
-from .models import Category, DiffChunk, ReviewComment, Severity
+from .diff import PatchError, parse_patch
+from .models import Category, DiffChunk, FilePatch, ReviewComment, Severity
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 Report = Callable[[str, tuple[int, ...], str, str], None]
@@ -207,3 +210,80 @@ def check_python_sources(chunks: list[DiffChunk], sources: dict[str, str]) -> li
     fixture_binding_checks(classes, report)
     lifetime_checks(classes, report)
     return list(findings.values())
+
+
+def relocated_generated_imports(file: FilePatch) -> dict[int, str]:
+    """Find imports relocated into a literal test module executed by the same test."""
+    removed = {}
+    inner_imports: set[str] = set()
+    outer_names: set[str] = set()
+    for _, hunk in parse_patch(file.patch):
+        for line in hunk:
+            match = re.fullmatch(r"import ([A-Za-z_]\w*)", line.text.strip())
+            if line.kind == "-" and line.old is not None and match:
+                removed[line.old] = match[1]
+        text = dedent("\n".join(line.text for line in hunk if line.kind != "-")).strip()
+        if not text:
+            continue
+        # A hunk can end on the signature of the next function.
+        if text.endswith(":"):
+            text += "\n" + " " * (len(text.splitlines()[-1]) - len(text.splitlines()[-1].lstrip()) + 4) + "pass"
+        try:
+            module = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError):
+            return {}
+        outer_names.update(node.id for node in ast.walk(module) if isinstance(node, ast.Name))
+        for test in module.body:
+            if isinstance(test, Function) and test.name.startswith("test_"):
+                inner_imports.update(generated_test_imports(test))
+    return {line: name for line, name in removed.items() if name in inner_imports - outer_names}
+
+
+def generated_test_imports(test: Function) -> set[str]:
+    imports = set()
+    generated: dict[str, set[str]] = {}
+    for statement in test.body:
+        call = statement.value if isinstance(statement, (ast.Expr, ast.Assign)) else None
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+            continue
+        owner = call.func.value
+        if not isinstance(owner, ast.Name) or owner.id != "pytester":
+            continue
+        if call.func.attr == "makepyfile" and len(call.args) == 1 and not call.keywords:
+            literal = call.args[0]
+            if not isinstance(literal, ast.Constant) or not isinstance(literal.value, str):
+                continue
+            try:
+                source = ast.parse(dedent(literal.value))
+            except (SyntaxError, ValueError, RecursionError):
+                continue
+            names = {
+                node.id for node in ast.walk(source)
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+            }
+            generated[owner.id] = {
+                alias.name for node in source.body if isinstance(node, ast.Import)
+                for alias in node.names if not alias.asname and alias.name in names
+            }
+        elif call.func.attr in {"runpytest", "runpytest_subprocess", "runpytest_inprocess"}:
+            imports.update(generated.get(owner.id, set()))
+    return imports
+
+
+def filter_relocated_import_claims(comments: list[ReviewComment], files: list[FilePatch]) -> list[ReviewComment]:
+    patch_by_path = {file.file_path: file for file in files if file.file_path.endswith(".py")}
+    relocated = {}
+    kept = []
+    for comment in comments:
+        path = comment.file_path
+        if comment.category == Category.TEST and comment.line_side == "LEFT" and path in patch_by_path:
+            if path not in relocated:
+                try:
+                    relocated[path] = relocated_generated_imports(patch_by_path[path])
+                except PatchError:
+                    relocated[path] = {}
+            name = relocated[path].get(comment.line_number)
+            if name and re.search(rf"\bimport\s+{re.escape(name)}\b", comment.issue_summary):
+                continue
+        kept.append(comment)
+    return kept

@@ -207,3 +207,22 @@ def test_quota_resume_and_invalid_batches_complete_all_cases(monkeypatch, tmp_pa
     assert requests[2] == blocked_request
     assert first_request not in requests[2:]
     assert {report.status for report in REPORTS.validate_json(output.read_bytes()).values()} == {"complete"}
+
+def test_generated_test_import_requires_local_import_and_execution():
+    from reviewer.python_checks import filter_relocated_import_claims
+
+    snapshot = load_snapshot(DATASET.parent, load_cases(DATASET)[2])
+    file = next(f for f in snapshot.files if f.file_path == "testing/test_unittest.py")
+    warning = ReviewComment(
+        file_path=file.file_path, line_number=2, line_side="LEFT", category=Category.TEST,
+        severity=Severity.MEDIUM, issue_summary="Removing import gc breaks the test.",
+        suggested_fix="Restore the import.",
+    )
+    assert filter_relocated_import_claims([warning], [file]) == []
+    for before, after in [
+        ("+        import gc", "+        import other"),
+        ("+    result = pytester.runpytest()", "+    result = pytester.noop()"),
+        ("+    result = pytester.runpytest()", "+    result = pytester.runpytest(gc.DEBUG_STATS)"),
+    ]:
+        changed = file.model_copy(update={"patch": file.patch.replace(before, after)})
+        assert filter_relocated_import_claims([warning], [changed]) == [warning]
