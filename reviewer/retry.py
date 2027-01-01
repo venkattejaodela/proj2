@@ -2,6 +2,8 @@
 
 import random
 import time
+from contextvars import ContextVar
+from threading import Event
 from collections.abc import Callable
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -10,6 +12,29 @@ from typing import TypeVar
 import httpx
 
 T = TypeVar("T")
+
+
+class ReviewStopped(httpx.HTTPError):
+    """Non-retryable signal handled by the existing partial-review path."""
+
+
+class ReviewBudget:
+    def __init__(self, seconds: float):
+        self.deadline = time.monotonic() + seconds
+        self.cancel = Event()
+
+    def check(self, delay: float = 0):
+        remaining = self.deadline - time.monotonic()
+        if self.cancel.is_set():
+            raise ReviewStopped("Stopped by user")
+        if remaining <= 0:
+            raise ReviewStopped("Review time limit reached")
+        if delay > 0:
+            self.cancel.wait(min(remaining, delay))
+            self.check()
+
+
+budget: ContextVar[ReviewBudget | None] = ContextVar("review_budget", default=None)
 
 
 def retry_delay(error: httpx.HTTPError) -> float | None:
@@ -55,18 +80,27 @@ def retry_delay(error: httpx.HTTPError) -> float | None:
 
 
 def retry_http(operation: Callable[[], T], attempts: int, max_wait: float = 60) -> T:
+    active = budget.get()
     for attempt in range(attempts):
+        if active:
+            active.check()
         try:
             return operation()
         except httpx.HTTPError as error:
             delay = retry_delay(error)
             if delay is None or delay > max_wait or attempt + 1 == attempts:
                 raise
-            time.sleep(max(delay, random.uniform(0.5, 1) * min(max_wait, 2 ** attempt)))
+            pause = max(delay, random.uniform(0.5, 1) * min(max_wait, 2 ** attempt))
+            if active:
+                active.check(pause)
+            else:
+                time.sleep(pause)
     raise ValueError("Retry attempts must be positive")
 
 
 def safe_error(error: Exception) -> str:
+    if isinstance(error, ReviewStopped):
+        return str(error)
     if isinstance(error, httpx.HTTPStatusError):
         try:
             payload = error.response.json()
@@ -89,6 +123,8 @@ class RequestPacer:
 
     def __call__(self, request: httpx.Request) -> None:
         delay = self.next_request - time.monotonic()
-        if delay > 0:
+        if active := budget.get():
+            active.check(delay)
+        elif delay > 0:
             time.sleep(delay)
         self.next_request = time.monotonic() + self.interval

@@ -87,6 +87,32 @@ def test_worker_error(client, monkeypatch):
     assert job["status"] == "failed" and "private details" not in str(job)
 
 
+@pytest.mark.parametrize("cancel", [True, False])
+def test_review_budget(client, monkeypatch, cancel):
+    from reviewer.retry import retry_http, ReviewStopped
+
+    monkeypatch.setattr(api, "REVIEW_SECONDS", 180 if cancel else 0)
+    ready = Event()
+
+    def review(*args):
+        ready.set()
+        with pytest.raises(ReviewStopped):
+            api.budget.get().check(10)
+        with pytest.raises(ReviewStopped):
+            retry_http(lambda: pytest.fail("request after deadline"), 2)
+        return ReviewReport(target="a/b#1", revision=SHA, status="complete", chunks_total=1,
+                            files_with_chunks=1, skipped_files=[], findings=[], failures=[], usage=Usage())
+
+    monkeypatch.setattr(api, "run_review", review)
+    path = client.post("/reviews", json=TARGET).headers["location"]
+    assert ready.wait(3)
+    if cancel:
+        assert client.post(path + "/stop").status_code == 200
+    result = wait(client, path)
+    assert result["status"] == result["report"]["status"] == "partial"
+    assert result["error"] == ("Stopped by user" if cancel else "Review time limit reached")
+
+
 def test_commit_ingestion(client, monkeypatch):
     def send(request):
         assert str(request.url).startswith(f"https://api.github.com/repos/owner/project/commits/{SHA}")

@@ -11,7 +11,7 @@ from pydantic import BaseModel, ValidationError
 from .config import Settings
 from .diff import json_text, size
 from .models import Usage
-from .retry import retry_http
+from .retry import ReviewStopped, retry_http
 
 T = TypeVar("T", bound=BaseModel)
 GUARD = (
@@ -173,7 +173,13 @@ class OpenAIModel:
     def _request(self, body: dict, meter: Meter) -> httpx.Response:
         meter.requests += 1
         meter.unmetered += 1
-        return self.client.post("chat/completions", json=body).raise_for_status()
+        try:
+            return self.client.post("chat/completions", json=body).raise_for_status()
+        except ReviewStopped:
+            # The pacing hook stopped this attempt before it went on the wire.
+            meter.requests -= 1
+            meter.unmetered -= 1
+            raise
 
     @staticmethod
     def _record_usage(payload: dict, meter: Meter) -> None:

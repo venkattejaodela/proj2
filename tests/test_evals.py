@@ -130,6 +130,25 @@ def test_incomplete_clean_report_does_not_count_as_a_clean_success():
     assert metrics.failed_reviews == 1
 
 
+def test_expired_budget_preserves_static_findings():
+    from reviewer.retry import ReviewBudget, budget
+
+    snapshot = load_snapshot(DATASET.parent, load_cases(DATASET)[0])
+    settings = Settings()
+    token = budget.set(ReviewBudget(0))
+    try:
+        def unexpected(request):
+            raise AssertionError("unexpected call")
+
+        with httpx.Client(transport=httpx.MockTransport(unexpected)) as client:
+            report = Reviewer(OpenAIModel(client, settings), settings, batched=True).review(snapshot)
+    finally:
+        budget.reset(token)
+    assert report.status != "complete" and report.usage.requests == 0
+    assert any(f.line_number == 855 for f in report.findings)
+    assert any("time limit" in f.detail for f in report.failures)
+
+
 def test_batched_review_covers_the_same_chunks_with_fewer_requests():
     from reviewer.api import LIVE_BATCH_SIZE, live_settings
     summary = {"intent": "Change fixture handling.", "scope": "Fixture lifecycle."}

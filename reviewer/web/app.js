@@ -70,6 +70,20 @@ function details(job) {
   panel.append(node("p", job.status === "running"
     ? (job.stage || "Review in progress") + " · " + Math.floor(seconds/60) + "m " + seconds%60 + "s elapsed"
     : job.status));
+  if (job.status === "running" && job.stage && !["Stopping", "Saving review"].includes(job.stage)) {
+    const stop = node("button", "Stop review");
+    stop.onclick = async () => {
+      stop.disabled = true;
+      try {
+        const result = await api("/reviews/" + job.id + "/stop", {});
+        if (selected === job.id) details(result);
+      } catch (error) {
+        notify(error.message);
+        stop.disabled = false;
+      }
+    };
+    panel.append(stop);
+  }
   const report = job.report;
   for (const message of [job.storage_warning, job.error, ...(report?.failures || []).map(f => f.stage + ": " + f.detail)]) {
     if (message) {

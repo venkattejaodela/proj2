@@ -24,10 +24,11 @@ from .github import GitHubClient
 from .graph import Reviewer
 from .llm import OpenAIModel
 from .models import ReviewReport
-from .retry import RequestPacer
+from .retry import RequestPacer, ReviewBudget, ReviewStopped, budget
 
 LOG = logging.getLogger(__name__)
 MAX_HISTORY = 20
+REVIEW_SECONDS = 180
 
 
 class Target(BaseModel):
@@ -95,6 +96,7 @@ def authorize(credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBea
 def create_app() -> FastAPI:
     cloud = Cloud.configured()
     jobs: OrderedDict[UUID, Job] = OrderedDict()
+    controls: dict[UUID, ReviewBudget] = {}
     lock = Lock()
     pace = RequestPacer(8)
 
@@ -102,7 +104,12 @@ def create_app() -> FastAPI:
     async def lifespan(app):
         with ThreadPoolExecutor(max_workers=1) as pool:
             app.state.pool = pool
-            yield
+            try:
+                yield
+            finally:
+                with lock:
+                    for control in controls.values():
+                        control.cancel.set()
 
     app = FastAPI(title="Agentic Code Reviewer", lifespan=lifespan)
 
@@ -131,13 +138,16 @@ def create_app() -> FastAPI:
         cloud.check(jwt)
         return {"verified": True}
 
-    def execute(job: Job, key: str, jwt: str):
+    def execute(job: Job, key: str, jwt: str, control: ReviewBudget):
         def progress(stage: str | None):
             with lock:
                 current = jobs[job.id]
+                if control.cancel.is_set() and stage:
+                    return
                 update = {"stage": stage} if stage else {"requests_sent": current.requests_sent + 1}
                 jobs[job.id] = current.model_copy(update=update)
 
+        context = budget.set(control)
         try:
             report = run_review(job.target, key, pace, progress)
             result = Job(id=job.id, target=job.target, status=report.status, report=report,
@@ -145,6 +155,18 @@ def create_app() -> FastAPI:
         except Exception as exc:
             LOG.error("Review %s failed (%s)", job.id, type(exc).__name__)
             result = Job(id=job.id, target=job.target, status="failed", error="Review failed")
+        finally:
+            budget.reset(context)
+        with lock:
+            controls.pop(job.id, None)
+            result.requests_sent = jobs[job.id].requests_sent
+        try:
+            control.check()
+        except ReviewStopped as exc:
+            result.error = str(exc)
+            result.status = "partial" if result.report and result.report.status != "failed" else "failed"
+            if result.report:
+                result.report.status = result.status
         result.created_at = job.created_at
         if cloud:
             progress("Saving review")
@@ -166,12 +188,24 @@ def create_app() -> FastAPI:
             if any(job.status == "running" for job in jobs.values()):
                 raise HTTPException(429, "Review in progress", headers={"Retry-After": "15"})
             job = Job(id=uuid4(), target=target, status="running", stage="Fetching GitHub diff")
-            app.state.pool.submit(execute, job, key, jwt)
+            control = ReviewBudget(REVIEW_SECONDS)
+            app.state.pool.submit(execute, job, key, jwt, control)
+            controls[job.id] = control
             jobs[job.id] = job
             if len(jobs) > MAX_HISTORY:
                 jobs.popitem(last=False)
         response.headers["Location"] = f"/reviews/{job.id}"
         return job
+
+    @app.post("/reviews/{job_id}/stop", dependencies=[Depends(access)])
+    def stop(job_id: UUID) -> Job:
+        with lock:
+            if job_id not in jobs:
+                raise HTTPException(404, "Unknown review")
+            if job_id in controls:
+                controls[job_id].cancel.set()
+                jobs[job_id] = jobs[job_id].model_copy(update={"stage": "Stopping"})
+            return jobs[job_id]
 
     @app.get("/reviews")
     def history(response: Response, jwt: str = Depends(access)) -> list[Job]:
