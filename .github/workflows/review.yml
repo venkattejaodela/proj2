@@ -1,0 +1,46 @@
+name: Gemini PR review
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: gemini-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Privileged workflow. Never check out or execute the proposed revision.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Install locked reviewer dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/bootstrap"
+          "$RUNNER_TEMP/bootstrap/bin/pip" install uv==0.14.0
+          "$RUNNER_TEMP/bootstrap/bin/uv" sync --locked --no-install-project --python 3.12
+      - name: Review diff and update PR comment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LLM_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai/
+          LLM_MODEL: gemini-3.1-flash-lite
+          LLM_REASONING_EFFORT: low
+          LLM_OUTPUT_TOKENS: '4500'
+          LLM_VALIDATION_ATTEMPTS: '2'
+          HTTP_TIMEOUT_SECONDS: '45'
+        run: .venv/bin/python -m reviewer.action

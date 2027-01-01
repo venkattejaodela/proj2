@@ -80,3 +80,15 @@ def safe_error(error: Exception) -> str:
             pass
         return f"HTTP {error.response.status_code}"
     return type(error).__name__
+
+
+class RequestPacer:
+    def __init__(self, requests_per_minute: int):
+        self.interval = 60 / requests_per_minute
+        self.next_request = 0.0
+
+    def __call__(self, request: httpx.Request) -> None:
+        delay = self.next_request - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        self.next_request = time.monotonic() + self.interval

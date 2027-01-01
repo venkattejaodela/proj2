@@ -17,7 +17,9 @@ from reviewer.graph import Reviewer
 from reviewer.llm import OpenAIModel
 from reviewer.models import ChangeSet, ReviewReport
 
-from .checkpoint import BenchmarkPaused, CheckpointModel, RequestPacer
+from reviewer.retry import RequestPacer
+
+from .checkpoint import BenchmarkPaused, CheckpointModel
 from .scoring import Case, score
 
 CASE_LIST = TypeAdapter(list[Case])

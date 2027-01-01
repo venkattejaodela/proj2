@@ -2,7 +2,6 @@
 
 import json
 import sqlite3
-import time
 from collections.abc import Callable
 from dataclasses import asdict
 from hashlib import sha256
@@ -16,18 +15,6 @@ from reviewer.llm import GUARD, T, Meter, ModelError, ReviewModel
 
 class BenchmarkPaused(RuntimeError):
     pass
-
-
-class RequestPacer:
-    def __init__(self, requests_per_minute: int):
-        self.interval = 60 / requests_per_minute
-        self.next_request = 0.0
-
-    def __call__(self, request: httpx.Request) -> None:
-        delay = self.next_request - time.monotonic()
-        if delay > 0:
-            time.sleep(delay)
-        self.next_request = time.monotonic() + self.interval
 
 
 class CheckpointModel:

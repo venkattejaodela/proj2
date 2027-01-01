@@ -2,6 +2,16 @@
 
 Agentic Code Reviewer reads GitHub pull requests and commits and returns a line-numbered JSON review. Three specialized passes check for security issues, logic and error-handling bugs, and missing tests. A separate critic checks whether each candidate is supported by the diff.
 
+## Automatic PR reviews
+
+1. Create a key for a free-tier project in [Google AI Studio](https://aistudio.google.com/app/apikey). Keep billing disabled if you need to avoid charges. Only use this workflow for code you can send to Google. PR diffs and related source context go to Gemini.
+2. Open [Actions secrets](https://github.com/venkattejaodela/proj2/settings/secrets/actions), choose **New repository secret**, name it `GEMINI_API_KEY`, paste the key and save. GitHub supplies the workflow token automatically.
+3. Check that [Actions](https://github.com/venkattejaodela/proj2/actions) is enabled. Open a small, non-draft PR from a branch in this repository targeting `main`. Look for **Gemini PR review** and a summary comment on the PR. Push another commit to verify the same comment updates. Close the test PR without merging.
+
+The [workflow](.github/workflows/review.yml) runs on open, reopen, new commits and ready-for-review events. It skips forks, bot authors and drafts. It uses the trusted base SHA under `pull_request_target`. Never switch checkout to PR code or run PR scripts with these credentials. Permissions are limited to reading contents and writing PRs.
+
+Gemini 3.1 Flash-Lite uses low reasoning, batched requests and eight requests per minute per run. Concurrent PRs share project quota. The 30-minute timeout can interrupt large reviews. Check the comment's commit ID before relying on it. Partial or failed reviews fail the job, while findings alone do not block it. If quota is exhausted, wait for it to reset and rerun the latest job from Actions.
+
 ## Setup
 
 Use Python 3.11 or newer. For a reproducible development environment, run `uv sync --locked --extra test` and prefix the following commands with `uv run`. A standard virtual environment also works.
