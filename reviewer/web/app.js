@@ -40,10 +40,16 @@ async function api(path, body) {
     headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
     body: body ? JSON.stringify(body) : undefined
   });
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
   if (!response.ok) {
     if ([401,403].includes(response.status)) reset();
-    throw Error(typeof data.detail === "string" ? data.detail : "Check the repository and change reference.");
+    throw Error(typeof data?.detail === "string" ? data.detail : response.status === 422
+      ? "Check the repository and change reference." : "Request failed (HTTP " + response.status + "). Try again.");
+  }
+  if (data === null) throw Error("The server returned an unreadable response.");
+  if (path === "/reviews" && !body) {
+    const skipped = response.headers.get("X-Skipped-Reviews");
+    notify(skipped ? "Saved reviews that could not be loaded: " + skipped + ". No data was deleted." : "");
   }
   return data;
 }
@@ -151,7 +157,6 @@ async function refresh(initial) {
     $("login").hidden = true;
     $("workspace").hidden = $("logout").hidden = false;
     $("probe").hidden = !config.url;
-    notify("");
     paint(jobs);
     poll(jobs, current);
   } catch (error) {

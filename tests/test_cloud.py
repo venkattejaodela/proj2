@@ -51,6 +51,23 @@ def cloud(monkeypatch):
     return rows
 
 
+def test_saved_findings_and_invalid_rows(cloud):
+    import json
+    from pathlib import Path
+
+    sample = Path(api.__file__).with_name("web") / "sample.json"
+    job = json.loads(sample.read_text(encoding="utf8"))
+    job["id"] = str(uuid4())
+    cloud.append({"job": job})
+    with TestClient(api.create_app(), headers={"Authorization": "Bearer valid"}) as c:
+        assert c.get("/reviews/" + job["id"]).json()["report"] == job["report"]
+        cloud.insert(0, {"job": {"invalid": True}})
+        response = c.get("/reviews")
+        assert response.headers["X-Skipped-Reviews"] == "1"
+        assert response.json()[0]["report"]["findings"] == job["report"]["findings"]
+        assert c.get("/reviews/" + str(uuid4())).status_code == 502
+
+
 def test_owner_and_history_after_restart(cloud):
     headers = {"Authorization": "Bearer valid"}
     with TestClient(api.create_app(), headers=headers) as c:

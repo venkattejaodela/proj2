@@ -1,5 +1,6 @@
 """Single-worker, in-memory HTTP service for public GitHub reviews."""
 
+import json
 import logging
 import os
 from collections import OrderedDict
@@ -59,6 +60,14 @@ class Job(BaseModel):
 
 
 LIVE_BATCH_SIZE = 10
+
+
+def restore_job(row: dict) -> Job:
+    # JSON mode accepts serialized enum values while keeping strict field validation.
+    job = Job.model_validate_json(json.dumps(row))
+    if job.created_at.tzinfo is None:
+        raise ValueError("Missing review timezone")
+    return job
 
 
 def live_settings(key: str) -> Settings:
@@ -213,9 +222,17 @@ def create_app() -> FastAPI:
         with lock:
             recent = dict(jobs)
         if cloud:
+            skipped = 0
             for row in cloud.history(jwt, MAX_HISTORY):
-                saved = Job.model_validate(row)
+                try:
+                    saved = restore_job(row)
+                except (ValueError, TypeError):
+                    skipped += 1
+                    continue
                 recent.setdefault(saved.id, saved)
+            if skipped:
+                LOG.warning("Could not decode %d saved reviews", skipped)
+                response.headers["X-Skipped-Reviews"] = str(skipped)
         return sorted(recent.values(), key=lambda j: j.created_at, reverse=True)[:MAX_HISTORY]
 
     @app.get("/reviews/{job_id}")
@@ -227,7 +244,10 @@ def create_app() -> FastAPI:
         if cloud:
             rows = cloud.history(jwt, 1, job_id)
             if rows:
-                return Job.model_validate(rows[0])
+                try:
+                    return restore_job(rows[0])
+                except (ValueError, TypeError):
+                    raise HTTPException(502, "Saved review could not be decoded") from None
         raise HTTPException(404, "Unknown or expired review")
 
     app.mount("/", StaticFiles(directory=Path(__file__).with_name("web"), html=True), name="dashboard")
