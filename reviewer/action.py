@@ -73,6 +73,12 @@ def main() -> int:
     with github_client(settings) as gh, model_client(settings) as llm:
         llm.event_hooks["request"].append(RequestPacer(8))
         api = GitHubClient(gh, settings.http_attempts)
+        pr = api.request(f"/repos/{repo}/pulls/{number}").json()
+        if (pr["state"] != "open" or pr["draft"] or pr["base"]["ref"] != "main"
+                or pr["user"]["type"] == "Bot" or pr["head"]["sha"] != head
+                or (pr["head"]["repo"] or {}).get("full_name") != repo):
+            print("Ineligible or superseded PR, skipping review.")
+            return 0
         changes = api.fetch(repo, pr=number)
         if changes.revision and changes.revision != head:
             print("Superseded revision, skipping review.")
